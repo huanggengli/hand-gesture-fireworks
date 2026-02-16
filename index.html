@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手势烟花交互 - MediaPipe + Three.js</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Zhi+Mang+Xing&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #0a0a1a; font-family: 'Microsoft YaHei', sans-serif; }
+        #main-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; }
+        #camera-container {
+            position: fixed; bottom: 20px; right: 20px; width: 240px; height: 180px;
+            border: 2px solid rgba(255, 200, 100, 0.6); border-radius: 12px; overflow: hidden;
+            box-shadow: 0 0 20px rgba(255, 150, 50, 0.3); z-index: 100;
+        }
+        #video { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+        #overlay { position: absolute; width: 100%; height: 100%; transform: scaleX(-1); }
+        #state-display {
+            position: fixed; top: 20px; left: 20px; color: #fff; font-size: 16px; z-index: 100;
+            text-shadow: 0 0 10px rgba(255, 200, 100, 0.8);
+        }
+        #state-display .state { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
+        #instructions {
+            position: fixed; top: 20px; right: 280px; color: rgba(255,255,255,0.7);
+            font-size: 14px; z-index: 100; text-align: right; line-height: 1.8;
+        }
+        .loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #fff; font-size: 24px; z-index: 200; }
+        #blessing-container {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center; pointer-events: none; z-index: 50;
+        }
+        #blessing-text {
+            font-family: 'Zhi Mang Xing', 'Ma Shan Zheng', 'STXingkai', 'KaiTi', cursive;
+            font-size: clamp(60px, 12vw, 140px); white-space: nowrap; font-weight: normal;
+            color: transparent;
+            background: linear-gradient(180deg, #fff8dc 0%, #ffd700 15%, #ffb800 50%, #ff8c00 85%, #cd6600 100%);
+            -webkit-background-clip: text; background-clip: text;
+            text-shadow: 0 0 10px rgba(255,215,0,0.9), 0 0 20px rgba(255,180,0,0.7),
+                0 0 40px rgba(255,140,0,0.5), 0 0 60px rgba(255,100,0,0.4),
+                0 0 80px rgba(255,50,0,0.3), 0 0 100px rgba(200,0,0,0.2),
+                2px 2px 4px rgba(0,0,0,0.4), -1px -1px 2px rgba(255,255,200,0.3);
+            filter: contrast(1.1) drop-shadow(0 0 2px rgba(255,200,0,0.8));
+            opacity: 0; transform: scale(0.5); transition: none;
+            letter-spacing: 0.15em; -webkit-text-stroke: 0.5px rgba(139,69,19,0.3);
+        }
+        #blessing-text::before {
+            content: attr(data-text); position: absolute; left: 0; top: 0; color: transparent;
+            background: linear-gradient(135deg, transparent 20%, rgba(255,255,255,0.1) 40%, transparent 60%);
+            -webkit-background-clip: text; background-clip: text; pointer-events: none;
+        }
+        #blessing-text.show { animation: blessingAppear 0.6s ease-out forwards; }
+        #blessing-text.hold { opacity: 1; transform: scale(1); animation: blessingGlow 1.5s ease-in-out infinite; }
+        #blessing-text.fade { animation: blessingFade 0.8s ease-in forwards; }
+        @keyframes blessingAppear {
+            0% { opacity: 0; transform: scale(0.3); filter: blur(10px); }
+            60% { opacity: 1; transform: scale(1.1); filter: blur(0); }
+            100% { opacity: 1; transform: scale(1); filter: blur(0); }
+        }
+        @keyframes blessingGlow {
+            0%, 100% {
+                text-shadow: 0 0 10px rgba(255,215,0,0.9), 0 0 20px rgba(255,180,0,0.7),
+                    0 0 40px rgba(255,140,0,0.5), 0 0 60px rgba(255,100,0,0.4),
+                    0 0 80px rgba(255,50,0,0.3), 2px 2px 4px rgba(0,0,0,0.4);
+                filter: contrast(1.1) drop-shadow(0 0 2px rgba(255,200,0,0.8));
+            }
+            50% {
+                text-shadow: 0 0 15px rgba(255,230,100,1), 0 0 30px rgba(255,200,50,0.9),
+                    0 0 60px rgba(255,160,50,0.7), 0 0 90px rgba(255,120,50,0.5),
+                    0 0 120px rgba(255,80,0,0.3), 2px 2px 4px rgba(0,0,0,0.4);
+                filter: contrast(1.15) drop-shadow(0 0 4px rgba(255,220,50,1));
+            }
+        }
+        @keyframes blessingFade {
+            0% { opacity: 1; transform: scale(1); filter: blur(0); }
+            100% { opacity: 0; transform: scale(1.2); filter: blur(8px); }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="main-canvas"></canvas>
+    <div id="camera-container">
+        <video id="video" autoplay playsinline></video>
+        <canvas id="overlay"></canvas>
+    </div>
+    <div id="state-display">
+        <div class="state">待机中</div>
+        <div id="fps">FPS: 0</div>
+        <div id="debug" style="font-size: 12px; margin-top: 8px; opacity: 0.7;"></div>
+    </div>
+    <div id="instructions">
+        👆 伸出食指画线<br>
+        ✊ 握拳蓄力<br>
+        🖐 张开手掌放烟花
+    </div>
+    <div class="loading" id="loading">加载中...</div>
+    <div id="blessing-container">
+        <div id="blessing-text"></div>
+    </div>
+
+    <script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+    
+    <script type="module">
+        import * as THREE from 'three';
+        
+        // ==================== 状态机 ====================
+        const States = { IDLE: 'IDLE', DRAWING: 'DRAWING', CHARGING: 'CHARGING', EXPLODING: 'EXPLODING' };
+        const StateNames = { IDLE: '待机中', DRAWING: '✏️ 画线中', CHARGING: '⚡ 蓄力中', EXPLODING: '🎆 爆炸!' };
+        let currentState = States.IDLE;
+        let fistFrameCount = 0, openFrameCount = 0;
+        let lastIndexFingerPos = null, chargingPosition = null;
+        
+        // ==================== 烟花音效系统 (Web Audio API) ====================
+        const FireworkAudio = {
+            ctx: null,
+            buffers: {},
+            masterGain: null,
+            initialized: false,
+            
+            async init() {
+                try {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.value = 0.65;
+                    this.masterGain.connect(this.ctx.destination);
+                    
+                    // 预生成所有音效缓存
+                    this.buffers.whoosh = this.genWhoosh();
+                    this.buffers.boom1 = this.genBoom(0.85);
+                    this.buffers.boom2 = this.genBoom(1.0);
+                    this.buffers.boom3 = this.genBoom(1.2);
+                    this.buffers.crackle1 = this.genCrackle(25);
+                    this.buffers.crackle2 = this.genCrackle(35);
+                    this.buffers.crackle3 = this.genCrackle(45);
+                    this.initialized = true;
+                    console.log('🔊 音效系统初始化完成');
+                } catch(e) { console.warn('音效初始化失败:', e); }
+            },
+            
+            resume() {
+                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            
+            // 升空音 - 真实烟花火箭上升：低沉的气流声 + 尾部哨音
+            genWhoosh() {
+                const sr = this.ctx.sampleRate, dur = 0.6;
+                const len = Math.floor(dur * sr);
+                const buf = this.ctx.createBuffer(2, len, sr);
+                for (let ch = 0; ch < 2; ch++) {
+                    const d = buf.getChannelData(ch);
+                    let lp1 = 0, lp2 = 0, hp = 0, prevSample = 0;
+                    for (let i = 0; i < len; i++) {
+                        const t = i / sr;
+                        const progress = t / dur;
+                        // 包络：渐强→顶点→戛然而止（模拟到达最高点后爆炸）
+                        const env = Math.pow(progress, 0.8) * Math.pow(1 - progress, 0.3)
+                                    * (progress < 0.9 ? 1.0 : Math.pow(1 - (progress - 0.9) / 0.1, 2));
+                        // 宽带噪声 → 模拟火药推进气流
+                        const noise = Math.random() * 2 - 1;
+                        // 多级低通滤波：截止频率从200Hz上升到1200Hz（加速上升感）
+                        const cutoff1 = 0.02 + progress * 0.12;
+                        lp1 = lp1 * (1 - cutoff1) + noise * cutoff1;
+                        lp2 = lp2 * (1 - cutoff1 * 0.7) + lp1 * cutoff1 * 0.7;
+                        // 哨音：频率从300Hz扫到1800Hz，音量渐强（多普勒效应）
+                        const whistleFreq = 300 + progress * progress * 1500;
+                        const whistleVol = Math.pow(progress, 1.5) * 0.06;
+                        const whistle = Math.sin(2 * Math.PI * whistleFreq * t) * whistleVol;
+                        // 火花噼啪（随机脉冲，模拟尾部火星）
+                        const sparkle = (Math.random() < 0.003) ? (Math.random() - 0.5) * 0.3 * env : 0;
+                        // 低频隆隆声（推进器震动）
+                        const rumble = Math.sin(2 * Math.PI * 45 * t + Math.sin(t * 30) * 2) * 0.08 * env;
+                        const sample = (lp2 * env * 0.6 + whistle * env + sparkle + rumble);
+                        // 轻微高通：去除直流偏移
+                        hp = 0.995 * (hp + sample - prevSample);
+                        prevSample = sample;
+                        d[i] = hp * (0.9 + Math.random() * 0.1);
+                    }
+                }
+                this.normalizeBuffer(buf, 0.6);
+                return buf;
+            },
+            
+            // 主爆音 - 真实烟花远距离爆炸：胸腔共鸣的低频闷响 + 空气冲击波
+            genBoom(pitchMult) {
+                const sr = this.ctx.sampleRate, dur = 1.8;
+                const len = Math.floor(dur * sr);
+                const buf = this.ctx.createBuffer(2, len, sr);
+                for (let ch = 0; ch < 2; ch++) {
+                    const d = buf.getChannelData(ch);
+                    const pan = ch === 0 ? 0.97 : 1.03;
+                    // 随机相位偏移 → 每次爆炸音色不同
+                    const phaseOff = Math.random() * Math.PI * 2;
+                    for (let i = 0; i < len; i++) {
+                        const t = i / sr;
+                        // === 1) 初始冲击瞬态 (0-10ms)：尖锐的空气撕裂 ===
+                        const transientEnv = Math.exp(-t * 120); // 极快衰减
+                        const transient = (Math.random() * 2 - 1) * transientEnv * 0.7;
+                        // === 2) 主体低频共鸣 (10-800ms)：下扫频率模拟爆炸腔体 ===
+                        // 真实烟花爆炸主频在40-80Hz，随时间下降到20-30Hz
+                        const sweepFreq = (50 * pitchMult) * Math.exp(-t * 1.5) + 20;
+                        const bassEnv = (1 - Math.exp(-t * 80)) * Math.exp(-t * 2.8); // 快起慢落
+                        const bass = Math.sin(2 * Math.PI * sweepFreq * t * pan + phaseOff) * bassEnv;
+                        // === 3) 次低频震动 (20-120Hz)：胸腔共振的"砰"感 ===
+                        const subFreq = 28 * pitchMult;
+                        const subEnv = Math.exp(-t * 1.8) * (1 - Math.exp(-t * 60));
+                        const sub = Math.sin(2 * Math.PI * subFreq * t * pan) * subEnv * 0.55;
+                        // === 4) 中频"噗"声 (80-250Hz)：爆炸的空气膨胀声 ===
+                        const midFreq = 120 * pitchMult * Math.exp(-t * 3);
+                        const midEnv = Math.exp(-t * 5.5) * (1 - Math.exp(-t * 100));
+                        const mid = Math.sin(2 * Math.PI * midFreq * t + Math.sin(t * 25 * pitchMult) * 2.5) * midEnv * 0.3;
+                        // === 5) 空气冲击波噪声：宽带但偏低频 ===
+                        const noiseEnv = Math.exp(-t * 4.0) * (1 - Math.exp(-t * 50));
+                        const noise = (Math.random() * 2 - 1) * noiseEnv * 0.35;
+                        // === 6) 远距离回声/混响尾巴 (500-1800ms) ===
+                        const echoDelay = 0.15 + pitchMult * 0.05;
+                        const echoT = Math.max(0, t - echoDelay);
+                        const echo = Math.sin(2 * Math.PI * 35 * pitchMult * echoT) 
+                                     * Math.exp(-echoT * 2.2) * 0.15
+                                     * (t > echoDelay ? 1 : 0);
+                        // === 7) 极低频空气压力波 (15-25Hz)：你"感受到"而非听到 ===
+                        const pressure = Math.sin(2 * Math.PI * 18 * t) * Math.exp(-t * 2.0) * 0.2
+                                        * (1 - Math.exp(-t * 40));
+                        
+                        d[i] = transient + bass + sub + mid + noise + echo + pressure;
+                    }
+                    // 6遍低通滤波 → 深沉闷响（真实烟花声经空气传播后高频衰减）
+                    for (let pass = 0; pass < 6; pass++) {
+                        const coeff = 0.65 + pass * 0.03; // 逐步加强滤波
+                        for (let i = 1; i < len; i++) {
+                            d[i] = d[i] * (1 - coeff) + d[i-1] * coeff;
+                        }
+                    }
+                    // 轻微高通：去除直流偏移，保留低频但不失真
+                    let prev = 0;
+                    for (let i = 0; i < len; i++) {
+                        const curr = d[i];
+                        d[i] = 0.998 * (d[i] - prev + d[Math.max(0, i-1)] * 0.998);
+                        prev = curr;
+                    }
+                }
+                this.normalizeBuffer(buf, 0.85);
+                return buf;
+            },
+            
+            // 余爆音 - 真实烟花噼啪声：火药碎片持续炸裂 + 空气中回荡
+            genCrackle(burstCount) {
+                const sr = this.ctx.sampleRate, dur = 3.0;
+                const len = Math.floor(dur * sr);
+                const buf = this.ctx.createBuffer(2, len, sr);
+                for (let ch = 0; ch < 2; ch++) {
+                    const d = buf.getChannelData(ch);
+                    const panSign = ch === 0 ? 1 : -1;
+                    
+                    for (let b = 0; b < burstCount; b++) {
+                        // 时间分布：前0.5秒最密集，之后指数级稀疏（像真实烟花余烬）
+                        const startTime = Math.pow(Math.random(), 0.5) * 2.5;
+                        const startIdx = Math.floor(startTime * sr);
+                        
+                        // 每个碎裂声 2-15ms（真实噼啪声很短促）
+                        const burstLen = Math.floor((0.002 + Math.random() * 0.013) * sr);
+                        // 早期的声音更响
+                        const timeDecay = Math.exp(-startTime * 0.8);
+                        const amp = (0.2 + Math.random() * 0.6) * timeDecay;
+                        
+                        // 空间感：每个碎裂声来自不同方向
+                        const panOffset = panSign * (Math.random() - 0.5) * 0.5;
+                        
+                        // 三种碎裂声类型随机选择
+                        const crackleType = Math.random();
+                        
+                        for (let i = 0; i < burstLen && startIdx + i < len; i++) {
+                            const t = i / sr;
+                            let sample = 0;
+                            
+                            if (crackleType < 0.4) {
+                                // 类型A：尖锐噼啪（火药颗粒爆裂）
+                                const env = Math.exp(-t * (100 + Math.random() * 60));
+                                const crack = (Math.random() * 2 - 1) * env; // 纯噪声脉冲
+                                const ring = Math.sin(2 * Math.PI * (2000 + Math.random() * 4000) * t) * env * 0.3;
+                                sample = crack + ring;
+                            } else if (crackleType < 0.75) {
+                                // 类型B：低沉小爆（火药团爆裂）
+                                const env = Math.exp(-t * (40 + Math.random() * 30));
+                                const pop = Math.sin(2 * Math.PI * (100 + Math.random() * 200) * t 
+                                           * Math.exp(-t * 20)) * env;
+                                const noise = (Math.random() * 2 - 1) * env * 0.5;
+                                sample = pop + noise;
+                            } else {
+                                // 类型C：金属质感嘶嘶声（金属氧化物燃烧）
+                                const env = Math.exp(-t * (50 + Math.random() * 40));
+                                const hiss = (Math.random() * 2 - 1) * env * 0.7;
+                                const metallic = Math.sin(2 * Math.PI * (3000 + Math.random() * 5000) * t 
+                                                + Math.sin(t * 800) * 3) * env * 0.4;
+                                sample = hiss + metallic;
+                            }
+                            
+                            d[startIdx + i] += sample * amp * (1 + panOffset);
+                        }
+                        
+                        // 偶尔加入"二次小爆"（碎片落地后再次炸裂）
+                        if (Math.random() < 0.15 && startTime > 0.3) {
+                            const reburstStart = startIdx + Math.floor((0.05 + Math.random() * 0.1) * sr);
+                            const reburstLen = Math.floor(0.005 * sr);
+                            for (let i = 0; i < reburstLen && reburstStart + i < len; i++) {
+                                const t = i / sr;
+                                const env = Math.exp(-t * 80);
+                                d[reburstStart + i] += (Math.random() * 2 - 1) * env * amp * 0.4;
+                            }
+                        }
+                    }
+                    
+                    // 整体衰减包络（模拟声音在空气中消散）
+                    for (let i = 0; i < len; i++) {
+                        d[i] *= Math.exp(-(i / sr) * 1.0);
+                    }
+                    // 轻度低通：远距离传播高频衰减
+                    for (let pass = 0; pass < 2; pass++) {
+                        for (let i = 1; i < len; i++) {
+                            d[i] = d[i] * 0.55 + d[i-1] * 0.45;
+                        }
+                    }
+                    // 高通：去除低频浑浊，保持清脆
+                    let prev = 0;
+                    for (let i = 0; i < len; i++) {
+                        const curr = d[i];
+                        d[i] = 0.97 * (d[i] - prev + d[Math.max(0,i-1)] * 0.97);
+                        prev = curr;
+                    }
+                }
+                this.normalizeBuffer(buf, 0.65);
+                return buf;
+            },
+            
+            normalizeBuffer(buf, targetPeak) {
+                for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+                    const d = buf.getChannelData(ch);
+                    let peak = 0;
+                    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+                    if (peak > 0) {
+                        const scale = targetPeak / peak;
+                        for (let i = 0; i < d.length; i++) d[i] *= scale;
+                    }
+                }
+            },
+            
+            // 播放烟花音效（与粒子数/爆炸规模联动）
+            play(particleCount, speedMult) {
+                if (!this.initialized || !this.ctx) return;
+                this.resume();
+                
+                const now = this.ctx.currentTime;
+                // 音量与粒子数和爆炸半径联动
+                const scale = Math.min(1.0, particleCount / 200);
+                const vol = 0.5 + scale * 0.5;
+                
+                // === 1) 升空音 (whoosh) - 从发射到爆炸前 ===
+                const wGain = this.ctx.createGain();
+                wGain.gain.setValueAtTime(0.001, now);
+                wGain.gain.linearRampToValueAtTime(0.22 * vol, now + 0.08);
+                wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                wGain.connect(this.masterGain);
+                const wSrc = this.ctx.createBufferSource();
+                wSrc.buffer = this.buffers.whoosh;
+                wSrc.playbackRate.value = 0.75 + Math.random() * 0.3;
+                wSrc.connect(wGain);
+                wSrc.start(now);
+                
+                // === 2) 主爆音 (boom) - 延迟 30-80ms，真实感爆炸 ===
+                const boomDelay = 0.03 + Math.random() * 0.05;
+                const booms = [this.buffers.boom1, this.buffers.boom2, this.buffers.boom3];
+                const boomBuf = booms[Math.floor(Math.random() * booms.length)];
+                const bGain = this.ctx.createGain();
+                bGain.gain.setValueAtTime(0.001, now + boomDelay);
+                bGain.gain.linearRampToValueAtTime(0.8 * vol, now + boomDelay + 0.005);
+                bGain.gain.setTargetAtTime(0.01, now + boomDelay + 0.1, 0.5);
+                bGain.connect(this.masterGain);
+                // 低通滤波 → 模拟远距离传播（高频被空气吸收）
+                const lpf = this.ctx.createBiquadFilter();
+                lpf.type = 'lowpass';
+                lpf.frequency.setValueAtTime(600 + speedMult * 300, now + boomDelay);
+                lpf.frequency.setTargetAtTime(150, now + boomDelay + 0.2, 0.4);
+                lpf.Q.value = 0.5;
+                lpf.connect(bGain);
+                const bSrc = this.ctx.createBufferSource();
+                bSrc.buffer = boomBuf;
+                // 较低的播放速率 → 更深沉的爆炸声
+                bSrc.playbackRate.value = 0.6 + Math.random() * 0.25 + (speedMult - 1) * 0.1;
+                bSrc.connect(lpf);
+                bSrc.start(now + boomDelay);
+                
+                // 偶尔叠加第二个boom（双响效果，真实烟花常见）
+                if (Math.random() < 0.35) {
+                    const boom2Delay = boomDelay + 0.06 + Math.random() * 0.1;
+                    const b2Gain = this.ctx.createGain();
+                    b2Gain.gain.setValueAtTime(0.001, now + boom2Delay);
+                    b2Gain.gain.linearRampToValueAtTime(0.45 * vol, now + boom2Delay + 0.005);
+                    b2Gain.gain.setTargetAtTime(0.01, now + boom2Delay + 0.15, 0.4);
+                    b2Gain.connect(this.masterGain);
+                    const lpf2 = this.ctx.createBiquadFilter();
+                    lpf2.type = 'lowpass';
+                    lpf2.frequency.value = 400 + Math.random() * 200;
+                    lpf2.Q.value = 0.4;
+                    lpf2.connect(b2Gain);
+                    const b2Src = this.ctx.createBufferSource();
+                    b2Src.buffer = booms[Math.floor(Math.random() * booms.length)];
+                    b2Src.playbackRate.value = 0.5 + Math.random() * 0.3;
+                    b2Src.connect(lpf2);
+                    b2Src.start(now + boom2Delay);
+                }
+                
+                // === 3) 余爆音 (crackle) - 延迟 100-400ms，多层随机叠加 ===
+                const crackles = [this.buffers.crackle1, this.buffers.crackle2, this.buffers.crackle3];
+                const crackleCount = 2 + Math.floor(Math.random() * 2);
+                for (let c = 0; c < crackleCount; c++) {
+                    const delay = 0.1 + Math.random() * 0.3;
+                    const cBuf = crackles[Math.floor(Math.random() * crackles.length)];
+                    const cGain = this.ctx.createGain();
+                    const cVol = (0.2 + Math.random() * 0.2) * vol;
+                    cGain.gain.setValueAtTime(0.001, now + delay);
+                    cGain.gain.linearRampToValueAtTime(cVol, now + delay + 0.02);
+                    cGain.gain.setTargetAtTime(0.001, now + delay + 0.5, 0.8);
+                    cGain.connect(this.masterGain);
+                    // 带通滤波：保留中高频噼啪声（真实烟花碎裂频率范围）
+                    const bpf = this.ctx.createBiquadFilter();
+                    bpf.type = 'bandpass';
+                    bpf.frequency.value = 800 + Math.random() * 1500;
+                    bpf.Q.value = 0.3 + Math.random() * 0.4;
+                    bpf.connect(cGain);
+                    const cSrc = this.ctx.createBufferSource();
+                    cSrc.buffer = cBuf;
+                    cSrc.playbackRate.value = 0.7 + Math.random() * 0.5;
+                    cSrc.connect(bpf);
+                    cSrc.start(now + delay);
+                }
+            }
+        };
+        
+        // ==================== Three.js ====================
+        const canvas = document.getElementById('main-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 50;
+        
+        // 背景星空
+        const bgGeometry = new THREE.BufferGeometry();
+        const bgCount = 200;
+        const bgPositions = new Float32Array(bgCount * 3);
+        const bgSizes = new Float32Array(bgCount);
+        for (let i = 0; i < bgCount; i++) {
+            bgPositions[i*3] = (Math.random()-0.5)*150;
+            bgPositions[i*3+1] = (Math.random()-0.5)*100;
+            bgPositions[i*3+2] = (Math.random()-0.5)*50 - 20;
+            bgSizes[i] = Math.random()*2 + 0.5;
+        }
+        bgGeometry.setAttribute('position', new THREE.BufferAttribute(bgPositions, 3));
+        bgGeometry.setAttribute('size', new THREE.BufferAttribute(bgSizes, 1));
+        const bgMaterial = new THREE.ShaderMaterial({
+            uniforms: { time: { value: 0 }, color: { value: new THREE.Color(0xffffcc) } },
+            vertexShader: `
+                attribute float size; varying float vAlpha; uniform float time;
+                void main() {
+                    vec3 pos = position;
+                    pos.y += sin(time*0.5 + position.x*0.1)*0.5;
+                    pos.x += cos(time*0.3 + position.y*0.1)*0.3;
+                    vAlpha = 0.3 + 0.3*sin(time*2.0 + position.x);
+                    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                    gl_PointSize = size * (50.0 / -mvPosition.z);
+                    gl_Position = projectionMatrix * mvPosition;
+                }`,
+            fragmentShader: `
+                varying float vAlpha; uniform vec3 color;
+                void main() {
+                    float d = length(gl_PointCoord - 0.5);
+                    if (d > 0.5) discard;
+                    gl_FragColor = vec4(color, smoothstep(0.5, 0.0, d) * vAlpha);
+                }`,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        });
+        scene.add(new THREE.Points(bgGeometry, bgMaterial));
+        
+        // ==================== 轨迹系统 ====================
+        const trailPoints = [];
+        const maxTrailPoints = 150;
+        const trailFadeTime = 1500;
+        let trailGeometry = new THREE.BufferGeometry();
+        let trailPositions = new Float32Array(maxTrailPoints * 3);
+        let trailAlphas = new Float32Array(maxTrailPoints);
+        let trailSizes = new Float32Array(maxTrailPoints);
+        trailGeometry.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+        trailGeometry.setAttribute('alpha', new THREE.BufferAttribute(trailAlphas, 1));
+        trailGeometry.setAttribute('size', new THREE.BufferAttribute(trailSizes, 1));
+        const trailMaterial = new THREE.ShaderMaterial({
+            uniforms: { color: { value: new THREE.Color(0xffcc44) }, time: { value: 0 } },
+            vertexShader: `
+                attribute float alpha; attribute float size; varying float vAlpha;
+                void main() {
+                    vAlpha = alpha;
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    gl_PointSize = size * (50.0 / -mvPosition.z);
+                    gl_Position = projectionMatrix * mvPosition;
+                }`,
+            fragmentShader: `
+                varying float vAlpha; uniform vec3 color;
+                void main() {
+                    float d = length(gl_PointCoord - 0.5);
+                    if (d > 0.5) discard;
+                    float glow = exp(-d * 2.0); float core = exp(-d * 6.0);
+                    vec3 bright = color + vec3(1.0, 0.95, 0.8) * core * 0.8;
+                    gl_FragColor = vec4(bright * glow * 2.0, vAlpha * glow);
+                }`,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        });
+        scene.add(new THREE.Points(trailGeometry, trailMaterial));
+        
+        // 散射火花
+        const maxSparkles = 300;
+        const sparkles = [];
+        const sparkleGeometry = new THREE.BufferGeometry();
+        const sparklePositions = new Float32Array(maxSparkles * 3);
+        const sparkleAlphas = new Float32Array(maxSparkles);
+        const sparkleSizes = new Float32Array(maxSparkles);
+        const sparkleColors = new Float32Array(maxSparkles * 3);
+        sparkleGeometry.setAttribute('position', new THREE.BufferAttribute(sparklePositions, 3));
+        sparkleGeometry.setAttribute('alpha', new THREE.BufferAttribute(sparkleAlphas, 1));
+        sparkleGeometry.setAttribute('size', new THREE.BufferAttribute(sparkleSizes, 1));
+        sparkleGeometry.setAttribute('color', new THREE.BufferAttribute(sparkleColors, 3));
+        const sparkleMaterial = new THREE.ShaderMaterial({
+            uniforms: { time: { value: 0 } },
+            vertexShader: `
+                attribute float alpha; attribute float size; attribute vec3 color;
+                varying float vAlpha; varying vec3 vColor;
+                void main() {
+                    vAlpha = alpha; vColor = color;
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    gl_PointSize = size * (50.0 / -mvPosition.z);
+                    gl_Position = projectionMatrix * mvPosition;
+                }`,
+            fragmentShader: `
+                varying float vAlpha; varying vec3 vColor;
+                void main() {
+                    float d = length(gl_PointCoord - 0.5);
+                    if (d > 0.5) discard;
+                    float glow = exp(-d * 3.0); float core = exp(-d * 8.0);
+                    gl_FragColor = vec4((vColor * glow + vec3(1.0) * core * 0.5) * 1.8, vAlpha * glow);
+                }`,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        });
+        scene.add(new THREE.Points(sparkleGeometry, sparkleMaterial));
+        let prevFingerPos = null;
+        
+        // ==================== 蓄力效果 ====================
+        let chargingRing = null, chargingGlow = null;
+        function createChargingEffect(x, y) {
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xff6600, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+            chargingRing = new THREE.Mesh(new THREE.RingGeometry(2, 3, 32), ringMat);
+            chargingRing.position.set(x, y, 0); scene.add(chargingRing);
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending });
+            chargingGlow = new THREE.Mesh(new THREE.CircleGeometry(2, 32), glowMat);
+            chargingGlow.position.set(x, y, 0); scene.add(chargingGlow);
+        }
+        function updateChargingEffect(x, y, time) {
+            if (chargingRing && chargingGlow) {
+                chargingRing.position.set(x, y, 0); chargingGlow.position.set(x, y, 0);
+                const pulse = 1 + Math.sin(time * 8) * 0.3;
+                chargingRing.scale.setScalar(pulse); chargingRing.rotation.z = time * 2;
+                chargingGlow.scale.setScalar(0.8 + Math.sin(time * 10) * 0.2);
+                chargingRing.material.opacity = 0.5 + Math.sin(time * 6) * 0.3;
+            }
+        }
+        function removeChargingEffect() {
+            if (chargingRing) { scene.remove(chargingRing); chargingRing.geometry.dispose(); chargingRing.material.dispose(); chargingRing = null; }
+            if (chargingGlow) { scene.remove(chargingGlow); chargingGlow.geometry.dispose(); chargingGlow.material.dispose(); chargingGlow = null; }
+        }
+        
+        // ==================== 祝福语系统 ====================
+        const blessings = ['马力全开','马上暴富','新年快乐','平安喜乐','万事顺遂','阖家安康','心想事成','岁岁常欢','福气满满','岁岁平安','财源滚滚','拒绝emo','一马当先','马上发财','策马扬鞭','马上走运','马上有钱','喜迎2026','马年大吉'];
+        // 洗牌轮播：确保每个祝福语轮流出现
+        let blessingQueue = [];
+        function getNextBlessing() {
+            if (blessingQueue.length === 0) {
+                blessingQueue = [...blessings];
+                for (let i = blessingQueue.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [blessingQueue[i], blessingQueue[j]] = [blessingQueue[j], blessingQueue[i]];
+                }
+            }
+            return blessingQueue.pop();
+        }
+        const blessingEffects = [];
+        const blessingTextEl = document.getElementById('blessing-text');
+        const BlessingPhase = { PARTICLE_BURST:'particle-burst', TEXT_SHOW:'text-show', TEXT_HOLD:'text-hold', TEXT_FADE:'text-fade', PARTICLE_SCATTER:'particle-scatter' };
+        
+        class BlessingEffect {
+            constructor(fx, fy) {
+                this.blessing = getNextBlessing();
+                this.phase = BlessingPhase.PARTICLE_BURST;
+                this.time = 0; this.fireworkX = fx; this.fireworkY = fy;
+                this.burstDuration = 0.4; this.textShowDuration = 0.6;
+                this.textHoldDuration = 1.5; this.textFadeDuration = 0.8; this.scatterDuration = 1.0;
+                this.createParticles();
+            }
+            createParticles() {
+                const n = 100; this.particleCount = n;
+                const geometry = new THREE.BufferGeometry();
+                const positions = new Float32Array(n*3), colors = new Float32Array(n*3), sizes = new Float32Array(n);
+                this.startPositions = new Float32Array(n*3);
+                this.targetPositions = new Float32Array(n*3);
+                this.velocities = [];
+                for (let i = 0; i < n; i++) {
+                    const angle = Math.random()*Math.PI*2, radius = 8 + Math.random()*20;
+                    const sx = this.fireworkX + Math.cos(angle)*radius, sy = this.fireworkY + Math.sin(angle)*radius, sz = (Math.random()-0.5)*8;
+                    this.startPositions[i*3]=sx; this.startPositions[i*3+1]=sy; this.startPositions[i*3+2]=sz;
+                    positions[i*3]=sx; positions[i*3+1]=sy; positions[i*3+2]=sz;
+                    const ta = (i/n)*Math.PI*2;
+                    this.targetPositions[i*3] = Math.cos(ta)*(25+Math.random()*5);
+                    this.targetPositions[i*3+1] = Math.sin(ta)*(10+Math.random()*3);
+                    this.targetPositions[i*3+2] = (Math.random()-0.5)*2;
+                    this.velocities.push({ x:(Math.random()-0.5)*2, y:(Math.random()-0.5)*1.5+0.8, z:(Math.random()-0.5)*0.8 });
+                    const c = new THREE.Color(); c.setHSL(0.05+Math.random()*0.08, 1.0, 0.65+Math.random()*0.15);
+                    colors[i*3]=c.r; colors[i*3+1]=c.g; colors[i*3+2]=c.b;
+                    sizes[i] = 4 + Math.random()*4;
+                }
+                geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+                this.geometry = geometry;
+                const material = new THREE.ShaderMaterial({
+                    uniforms: { opacity: { value: 1.0 } },
+                    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vColor;
+                        void main() { vColor = color; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_PointSize = size*(60.0/-mv.z); gl_Position = projectionMatrix*mv; }`,
+                    fragmentShader: `varying vec3 vColor; uniform float opacity;
+                        void main() { float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float g=exp(-d*4.0),c=exp(-d*10.0);
+                        gl_FragColor = vec4((vColor*g+vec3(1.0,0.95,0.85)*c)*2.0, opacity*g); }`,
+                    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+                });
+                this.mesh = new THREE.Points(geometry, material); scene.add(this.mesh);
+            }
+            easeOutCubic(t) { return 1-Math.pow(1-t,3); }
+            easeInOutQuad(t) { return t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2; }
+            showText() { blessingTextEl.textContent=this.blessing; blessingTextEl.setAttribute('data-text',this.blessing); blessingTextEl.className='show'; }
+            holdText() { blessingTextEl.className='hold'; }
+            fadeText() { blessingTextEl.className='fade'; }
+            hideText() { blessingTextEl.className=''; blessingTextEl.textContent=''; blessingTextEl.removeAttribute('data-text'); }
+            update(delta) {
+                this.time += delta;
+                const pos = this.geometry.attributes.position.array;
+                switch(this.phase) {
+                    case BlessingPhase.PARTICLE_BURST: {
+                        const p = Math.min(1, this.time/this.burstDuration), e = this.easeOutCubic(p);
+                        for(let i=0;i<this.particleCount;i++) {
+                            pos[i*3]=this.startPositions[i*3]+(this.targetPositions[i*3]-this.startPositions[i*3])*e;
+                            pos[i*3+1]=this.startPositions[i*3+1]+(this.targetPositions[i*3+1]-this.startPositions[i*3+1])*e;
+                            pos[i*3+2]=this.startPositions[i*3+2]+(this.targetPositions[i*3+2]-this.startPositions[i*3+2])*e;
+                        }
+                        this.mesh.material.uniforms.opacity.value = 0.6+p*0.4;
+                        if(p>=1) { this.phase=BlessingPhase.TEXT_SHOW; this.time=0; this.showText(); }
+                        break;
+                    }
+                    case BlessingPhase.TEXT_SHOW: {
+                        this.updateOrbiting(delta, 0.8);
+                        if(this.time>=this.textShowDuration) { this.phase=BlessingPhase.TEXT_HOLD; this.time=0; this.holdText(); }
+                        break;
+                    }
+                    case BlessingPhase.TEXT_HOLD: {
+                        this.updateOrbiting(delta, 0.5);
+                        this.mesh.material.uniforms.opacity.value = 0.85+Math.sin(this.time*3)*0.15;
+                        if(this.time>=this.textHoldDuration) { this.phase=BlessingPhase.TEXT_FADE; this.time=0; this.fadeText(); }
+                        break;
+                    }
+                    case BlessingPhase.TEXT_FADE: {
+                        const p = Math.min(1, this.time/this.textFadeDuration);
+                        this.updateOrbiting(delta, 0.3*(1-p));
+                        this.mesh.material.uniforms.opacity.value = 1-p*0.5;
+                        if(p>=1) {
+                            this.phase=BlessingPhase.PARTICLE_SCATTER; this.time=0; this.hideText();
+                            for(let i=0;i<this.particleCount*3;i++) this.startPositions[i]=pos[i];
+                        }
+                        break;
+                    }
+                    case BlessingPhase.PARTICLE_SCATTER: {
+                        const p = Math.min(1, this.time/this.scatterDuration);
+                        for(let i=0;i<this.particleCount;i++) {
+                            const v=this.velocities[i];
+                            pos[i*3]+=v.x*delta*35; pos[i*3+1]+=v.y*delta*35; pos[i*3+2]+=v.z*delta*35;
+                            this.velocities[i].y -= delta*2.0;
+                        }
+                        this.mesh.material.uniforms.opacity.value = (1-this.easeInOutQuad(p))*0.8;
+                        if(p>=1) return false;
+                        break;
+                    }
+                }
+                this.geometry.attributes.position.needsUpdate = true;
+                return true;
+            }
+            updateOrbiting(delta, speed) {
+                const pos = this.geometry.attributes.position.array;
+                const cos = Math.cos(speed*delta), sin = Math.sin(speed*delta);
+                for(let i=0;i<this.particleCount;i++) {
+                    const x=pos[i*3], y=pos[i*3+1];
+                    pos[i*3]=x*cos-y*sin; pos[i*3+1]=x*sin+y*cos;
+                    const dist=Math.sqrt(x*x+y*y);
+                    if(dist>0.1) { const pulse=1+Math.sin(performance.now()*0.002+i*0.5)*0.03; pos[i*3]*=pulse; pos[i*3+1]*=pulse; }
+                }
+            }
+            dispose() { scene.remove(this.mesh); this.geometry.dispose(); this.mesh.material.dispose(); this.hideText(); }
+        }
+        
+        // ==================== 烟花类型 ====================
+        const FireworkTypes = {
+            CIRCLE:'circle', DOUBLE_RING:'doubleRing', WILLOW:'willow', PEONY:'peony',
+            CHRYSANTHEMUM:'chrysanthemum', HEART:'heart', STAR:'star', SPIRAL:'spiral'
+        };
+        
+        const fireworks = [];
+        
+        // ==================== 三层烟花粒子系统 ====================
+        class Firework {
+            constructor(x, y, forceType = null) {
+                const types = Object.values(FireworkTypes);
+                this.type = forceType || types[Math.floor(Math.random() * types.length)];
+                this.x = x;
+                this.y = y;
+                this.elapsed = 0;
+                
+                const hue = Math.random();
+                this.hue = hue;
+                const secondaryHue = (hue + 0.5) % 1;
+                
+                // === 各层配置 ===
+                let l1Count, speedMult, l1GravMult;
+                switch (this.type) {
+                    case FireworkTypes.CIRCLE:        l1Count=80;  speedMult=1.0; l1GravMult=0.8; break;
+                    case FireworkTypes.DOUBLE_RING:   l1Count=90;  speedMult=1.0; l1GravMult=0.6; break;
+                    case FireworkTypes.WILLOW:        l1Count=100; speedMult=0.8; l1GravMult=2.0; break;
+                    case FireworkTypes.PEONY:         l1Count=120; speedMult=1.2; l1GravMult=0.5; break;
+                    case FireworkTypes.CHRYSANTHEMUM: l1Count=140; speedMult=1.5; l1GravMult=0.3; break;
+                    case FireworkTypes.HEART:         l1Count=90;  speedMult=0.8; l1GravMult=0.4; break;
+                    case FireworkTypes.STAR:          l1Count=80;  speedMult=1.0; l1GravMult=0.5; break;
+                    case FireworkTypes.SPIRAL:        l1Count=100; speedMult=1.0; l1GravMult=0.4; break;
+                    default:                          l1Count=80;  speedMult=1.0; l1GravMult=0.8;
+                }
+                
+                const l2Count = 50 + Math.floor(Math.random() * 30); // 50-80 散射粒子
+                const l3Count = 40 + Math.floor(Math.random() * 20); // 40-60 余烬粒子
+                
+                this.l1Count = l1Count;
+                this.l2Count = l2Count;
+                this.l3Count = l3Count;
+                this.totalCount = l1Count + l2Count + l3Count;
+                this.l1GravMult = l1GravMult;
+                this.speedMult = speedMult;
+                
+                this.velocities = [];
+                this.baseSizes = [];
+                
+                const geometry = new THREE.BufferGeometry();
+                const positions = new Float32Array(this.totalCount * 3);
+                const colors = new Float32Array(this.totalCount * 3);
+                const sizes = new Float32Array(this.totalCount);
+                const alphas = new Float32Array(this.totalCount);
+                
+                // ======== 第一层：形状核心 - 明亮、短寿命、清晰形状 ========
+                for (let i = 0; i < l1Count; i++) {
+                    positions[i*3] = x;
+                    positions[i*3+1] = y;
+                    positions[i*3+2] = (Math.random() - 0.5) * 1.5;
+                    
+                    let vx, vy, vz;
+                    const color = new THREE.Color();
+                    let size;
+                    
+                    switch (this.type) {
+                        case FireworkTypes.CIRCLE: {
+                            const theta = Math.random() * Math.PI * 2;
+                            const phi = Math.acos(2 * Math.random() - 1);
+                            const spd = (0.5 + Math.random() * 0.5) * speedMult;
+                            vx = Math.sin(phi)*Math.cos(theta)*spd;
+                            vy = Math.sin(phi)*Math.sin(theta)*spd + 0.2;
+                            vz = Math.cos(phi)*spd*0.3;
+                            color.setHSL(hue + Math.random()*0.1 - 0.05, 1.0, 0.65);
+                            size = 10 + Math.random()*6;
+                            break;
+                        }
+                        case FireworkTypes.DOUBLE_RING: {
+                            const isOuter = i >= l1Count/2;
+                            const theta = (i%(l1Count/2))/(l1Count/2)*Math.PI*2;
+                            const radius = isOuter ? 1.0 : 0.5;
+                            const spd = radius * speedMult;
+                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd + 0.15; vz = (Math.random()-0.5)*0.2;
+                            color.setHSL(isOuter ? hue : secondaryHue, 1.0, 0.6);
+                            size = isOuter ? 11 : 9;
+                            break;
+                        }
+                        case FireworkTypes.WILLOW: {
+                            const theta = Math.random()*Math.PI*2;
+                            const spread = Math.random()*0.5;
+                            const spd = (0.6+Math.random()*0.4)*speedMult;
+                            vx = Math.cos(theta)*spread*spd; vy = spd*0.8+Math.random()*0.3; vz = Math.sin(theta)*spread*spd*0.3;
+                            color.setHSL(0.1+Math.random()*0.05, 1.0, 0.55+Math.random()*0.2);
+                            size = 8 + Math.random()*5;
+                            break;
+                        }
+                        case FireworkTypes.PEONY: {
+                            const theta = Math.random()*Math.PI*2;
+                            const phi = Math.acos(2*Math.random()-1);
+                            const spd = (0.4+Math.random()*0.6)*speedMult;
+                            vx = Math.sin(phi)*Math.cos(theta)*spd; vy = Math.sin(phi)*Math.sin(theta)*spd+0.1; vz = Math.cos(phi)*spd*0.4;
+                            color.setHSL(0.9+Math.random()*0.15, 0.9, 0.65+Math.random()*0.15);
+                            size = 11 + Math.random()*7;
+                            break;
+                        }
+                        case FireworkTypes.CHRYSANTHEMUM: {
+                            const rayIdx = Math.floor(i/5), rayCount = l1Count/5;
+                            const theta = (rayIdx/rayCount)*Math.PI*2;
+                            const dist = (i%5)/5;
+                            const spd = (0.3+dist*0.9)*speedMult;
+                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd+0.1; vz = (Math.random()-0.5)*0.15;
+                            color.setHSL(hue, 1.0, 0.45+dist*0.4);
+                            size = 6 + dist*7;
+                            break;
+                        }
+                        case FireworkTypes.HEART: {
+                            const t = (i/l1Count)*Math.PI*2;
+                            const hx = 16*Math.pow(Math.sin(t),3);
+                            const hy = 13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+                            const spd = 0.04*speedMult;
+                            vx = hx*spd+(Math.random()-0.5)*0.1; vy = hy*spd+(Math.random()-0.5)*0.1; vz = (Math.random()-0.5)*0.1;
+                            color.setHSL(0.95+Math.random()*0.05, 1.0, 0.55+Math.random()*0.2);
+                            size = 10 + Math.random()*5;
+                            break;
+                        }
+                        case FireworkTypes.STAR: {
+                            const pts = 5, ptIdx = i%pts;
+                            const isOut = Math.floor(i/pts)%2===0;
+                            const bAngle = (ptIdx/pts)*Math.PI*2 - Math.PI/2;
+                            const angle = isOut ? bAngle : bAngle+Math.PI/pts;
+                            const radius = isOut ? 1.0 : 0.4;
+                            const spd = radius*speedMult;
+                            const rOff = (Math.random()-0.5)*0.2;
+                            vx = Math.cos(angle+rOff)*spd; vy = Math.sin(angle+rOff)*spd+0.1; vz = (Math.random()-0.5)*0.2;
+                            color.setHSL(0.12+Math.random()*0.05, 1.0, 0.6);
+                            size = 10 + Math.random()*6;
+                            break;
+                        }
+                        case FireworkTypes.SPIRAL: {
+                            const sa = (i/l1Count)*Math.PI*6;
+                            const sr = (i/l1Count)*speedMult;
+                            vx = Math.cos(sa)*sr; vy = Math.sin(sa)*sr+0.1; vz = (i/l1Count-0.5)*0.5;
+                            color.setHSL(i/l1Count, 1.0, 0.6);
+                            size = 9 + Math.random()*5;
+                            break;
+                        }
+                    }
+                    
+                    this.velocities.push({x: vx, y: vy, z: vz});
+                    // 核心层颜色偏白偏亮（混入白色模拟高温）
+                    const white = 0.3;
+                    colors[i*3] = color.r*(1-white)+white;
+                    colors[i*3+1] = color.g*(1-white)+white;
+                    colors[i*3+2] = color.b*(1-white)+white;
+                    sizes[i] = size;
+                    this.baseSizes.push(size);
+                    alphas[i] = 1.0;
+                }
+                
+                // ======== 第二层：随机扩散粒子 - 延迟50-120ms ========
+                for (let i = l1Count; i < l1Count + l2Count; i++) {
+                    positions[i*3] = x;
+                    positions[i*3+1] = y;
+                    positions[i*3+2] = 0;
+                    
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos(2 * Math.random() - 1);
+                    const spd = (0.25 + Math.random() * 0.65) * speedMult;
+                    this.velocities.push({
+                        x: Math.sin(phi)*Math.cos(theta)*spd,
+                        y: Math.sin(phi)*Math.sin(theta)*spd + 0.12,
+                        z: Math.cos(phi)*spd*0.35
+                    });
+                    
+                    const color = new THREE.Color();
+                    color.setHSL(hue + (Math.random()-0.5)*0.15, 0.95, 0.5+Math.random()*0.2);
+                    colors[i*3]=color.r; colors[i*3+1]=color.g; colors[i*3+2]=color.b;
+                    const s = 6 + Math.random()*5;
+                    sizes[i] = s;
+                    this.baseSizes.push(s);
+                    alphas[i] = 0; // 延迟启动
+                }
+                
+                // ======== 第三层：余烬粒子 - 带重力缓慢下坠 ========
+                for (let i = l1Count + l2Count; i < this.totalCount; i++) {
+                    // 从爆心附近出发
+                    positions[i*3] = x + (Math.random()-0.5)*4;
+                    positions[i*3+1] = y + (Math.random()-0.5)*4;
+                    positions[i*3+2] = (Math.random()-0.5)*2;
+                    
+                    const theta = Math.random() * Math.PI * 2;
+                    const spd = 0.06 + Math.random()*0.18;
+                    this.velocities.push({
+                        x: Math.cos(theta)*spd,
+                        y: Math.sin(theta)*spd*0.5 + 0.1,
+                        z: (Math.random()-0.5)*0.08
+                    });
+                    
+                    // 暖橙/琥珀色
+                    const color = new THREE.Color();
+                    color.setHSL(0.06+Math.random()*0.07, 1.0, 0.45+Math.random()*0.25);
+                    colors[i*3]=color.r; colors[i*3+1]=color.g; colors[i*3+2]=color.b;
+                    const s = 3 + Math.random()*4;
+                    sizes[i] = s;
+                    this.baseSizes.push(s);
+                    alphas[i] = 0; // 延迟启动
+                }
+                
+                geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+                geometry.setAttribute('alpha', new THREE.BufferAttribute(alphas, 1));
+                
+                const material = new THREE.ShaderMaterial({
+                    uniforms: { opacity: { value: 1.0 } },
+                    vertexShader: `
+                        attribute float size; attribute vec3 color; attribute float alpha;
+                        varying vec3 vColor; varying float vAlpha;
+                        void main() {
+                            vColor = color; vAlpha = alpha;
+                            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                            gl_PointSize = size * (80.0 / -mvPosition.z);
+                            gl_Position = projectionMatrix * mvPosition;
+                        }`,
+                    fragmentShader: `
+                        varying vec3 vColor; varying float vAlpha; uniform float opacity;
+                        void main() {
+                            float d = length(gl_PointCoord - 0.5);
+                            if (d > 0.5) discard;
+                            float glow = exp(-d * 2.2);
+                            float core = exp(-d * 5.5);
+                            vec3 finalColor = vColor * glow + vec3(1.0) * core * 0.7;
+                            gl_FragColor = vec4(finalColor * 2.5, opacity * vAlpha * glow);
+                        }`,
+                    transparent: true,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                
+                this.mesh = new THREE.Points(geometry, material);
+                scene.add(this.mesh);
+                
+                // 层级时间控制
+                this.l2Delay = 0.05 + Math.random() * 0.07;   // 50-120ms
+                this.l3Delay = 0.12 + Math.random() * 0.18;   // 120-300ms
+                this.l2Started = false;
+                this.l3Started = false;
+                this.l2StartTime = 0;
+                this.l3StartTime = 0;
+                
+                // 各层寿命
+                this.l1Life = this.type === FireworkTypes.WILLOW ? 2.0 : 1.5;
+                this.l2Life = 2.2;
+                this.l3Life = this.type === FireworkTypes.WILLOW ? 3.8 : 3.0;
+                
+                // 总寿命
+                this.maxLife = Math.max(this.l1Life, this.l2Life + this.l2Delay, this.l3Life + this.l3Delay) + 0.3;
+                this.life = this.maxLife;
+                
+                // 闪光
+                this.createFlash(x, y);
+                
+                // 🔊 播放烟花音效（音量与粒子数/速度联动）
+                FireworkAudio.play(this.totalCount, this.speedMult);
+                
+                // 祝福语
+                this.blessingTriggered = false;
+                this.blessingDelay = 0.6;
+            }
+            
+            createFlash(x, y) {
+                const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+                this.flash = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), mat);
+                this.flash.position.set(x, y, 1);
+                scene.add(this.flash);
+            }
+            
+            update(delta) {
+                this.elapsed += delta;
+                this.life -= delta;
+                
+                const positions = this.mesh.geometry.attributes.position.array;
+                const alphas = this.mesh.geometry.attributes.alpha.array;
+                const sizes = this.mesh.geometry.attributes.size.array;
+                const now = performance.now();
+                
+                // 祝福语触发
+                if (!this.blessingTriggered && this.elapsed >= this.blessingDelay) {
+                    this.blessingTriggered = true;
+                    blessingEffects.push(new BlessingEffect(this.x, this.y));
+                }
+                
+                // ============ 第一层：形状核心 ============
+                const l1Age = this.elapsed;
+                if (l1Age < this.l1Life) {
+                    const l1p = l1Age / this.l1Life;
+                    for (let i = 0; i < this.l1Count; i++) {
+                        // 重力（类型特化）
+                        let gravity = -0.014 * this.l1GravMult;
+                        let drag = 0.975;
+                        
+                        if (this.type === FireworkTypes.WILLOW) {
+                            gravity *= (1 + l1p * 1.8); // 后期加速下落
+                            drag = 0.988;
+                        }
+                        if (this.type === FireworkTypes.CHRYSANTHEMUM) drag = 0.968;
+                        if (this.type === FireworkTypes.SPIRAL) {
+                            const rs = 0.025;
+                            const ovx = this.velocities[i].x, ovy = this.velocities[i].y;
+                            this.velocities[i].x = ovx*Math.cos(rs) - ovy*Math.sin(rs);
+                            this.velocities[i].y = ovx*Math.sin(rs) + ovy*Math.cos(rs);
+                        }
+                        
+                        this.velocities[i].y += gravity;
+                        this.velocities[i].x *= drag;
+                        this.velocities[i].y *= drag;
+                        this.velocities[i].z *= drag;
+                        
+                        // 扰动随时间增强（形状被打散）
+                        const perturb = l1p * l1p * 0.07;
+                        positions[i*3]   += this.velocities[i].x + (Math.random()-0.5)*perturb;
+                        positions[i*3+1] += this.velocities[i].y + (Math.random()-0.5)*perturb;
+                        positions[i*3+2] += this.velocities[i].z;
+                        
+                        // 亮度：前35%最亮，之后快速衰减
+                        if (l1p < 0.35) {
+                            alphas[i] = 1.0;
+                        } else {
+                            alphas[i] = Math.pow(1 - (l1p - 0.35) / 0.65, 1.5);
+                        }
+                        // 闪烁
+                        alphas[i] *= 0.8 + Math.sin(now * 0.012 + i * 1.7) * 0.2;
+                        
+                        // 尺寸衰减
+                        sizes[i] = this.baseSizes[i] * (1 - l1p * 0.35);
+                    }
+                } else {
+                    for (let i = 0; i < this.l1Count; i++) alphas[i] = 0;
+                }
+                
+                // ============ 第二层：随机扩散云 ============
+                if (!this.l2Started && this.elapsed >= this.l2Delay) {
+                    this.l2Started = true;
+                    this.l2StartTime = this.elapsed;
+                }
+                
+                if (this.l2Started) {
+                    const layerAge = this.elapsed - this.l2StartTime;
+                    const s = this.l1Count, e = this.l1Count + this.l2Count;
+                    
+                    if (layerAge < this.l2Life) {
+                        const l2p = layerAge / this.l2Life;
+                        for (let i = s; i < e; i++) {
+                            this.velocities[i].y += -0.016;
+                            this.velocities[i].x *= 0.988;
+                            this.velocities[i].y *= 0.988;
+                            this.velocities[i].z *= 0.988;
+                            
+                            positions[i*3]   += this.velocities[i].x;
+                            positions[i*3+1] += this.velocities[i].y;
+                            positions[i*3+2] += this.velocities[i].z;
+                            
+                            // 快速淡入 + 缓慢淡出
+                            const fadeIn = Math.min(1, layerAge / 0.08);
+                            alphas[i] = fadeIn * Math.pow(1 - l2p, 0.7);
+                            alphas[i] *= 0.7 + Math.sin(now * 0.009 + i * 2.1) * 0.3;
+                            
+                            // 尺寸收缩
+                            sizes[i] = this.baseSizes[i] * (1 - l2p * 0.3);
+                        }
+                    } else {
+                        for (let i = s; i < e; i++) alphas[i] = 0;
+                    }
+                }
+                
+                // ============ 第三层：余烬（重力下坠 + 闪烁） ============
+                if (!this.l3Started && this.elapsed >= this.l3Delay) {
+                    this.l3Started = true;
+                    this.l3StartTime = this.elapsed;
+                }
+                
+                if (this.l3Started) {
+                    const layerAge = this.elapsed - this.l3StartTime;
+                    const s = this.l1Count + this.l2Count, e = this.totalCount;
+                    
+                    if (layerAge < this.l3Life) {
+                        const l3p = layerAge / this.l3Life;
+                        for (let i = s; i < e; i++) {
+                            // 强重力
+                            this.velocities[i].y += -0.022;
+                            // 极小阻力 → 自由下落
+                            this.velocities[i].x *= 0.997;
+                            this.velocities[i].y *= 0.998;
+                            this.velocities[i].z *= 0.997;
+                            
+                            positions[i*3]   += this.velocities[i].x;
+                            positions[i*3+1] += this.velocities[i].y;
+                            positions[i*3+2] += this.velocities[i].z;
+                            
+                            // 淡入 → 持续 → 淡出 + 强闪烁
+                            const fadeIn = Math.min(1, layerAge / 0.15);
+                            const fadeOut = l3p > 0.5 ? 1 - (l3p - 0.5) / 0.5 : 1.0;
+                            const flicker = 0.5
+                                + Math.sin(now * 0.015 + i * 2.9) * 0.3
+                                + Math.sin(now * 0.023 + i * 1.3) * 0.2;
+                            alphas[i] = fadeIn * fadeOut * flicker * 0.85;
+                            
+                            // 余烬逐渐缩小
+                            sizes[i] = this.baseSizes[i] * Math.max(0.3, 1 - l3p * 0.6);
+                        }
+                    } else {
+                        for (let i = s; i < e; i++) alphas[i] = 0;
+                    }
+                }
+                
+                // 更新 GPU 数据
+                this.mesh.geometry.attributes.position.needsUpdate = true;
+                this.mesh.geometry.attributes.alpha.needsUpdate = true;
+                this.mesh.geometry.attributes.size.needsUpdate = true;
+                
+                // 闪光效果
+                if (this.flash) {
+                    const fp = this.elapsed;
+                    const flashLife = Math.max(0, 1 - fp * 5);
+                    this.flash.material.opacity = flashLife;
+                    this.flash.scale.setScalar(1 + fp * 6);
+                    if (flashLife <= 0) {
+                        scene.remove(this.flash);
+                        this.flash.geometry.dispose();
+                        this.flash.material.dispose();
+                        this.flash = null;
+                    }
+                }
+                
+                return this.life > 0;
+            }
+            
+            dispose() {
+                scene.remove(this.mesh);
+                this.mesh.geometry.dispose();
+                this.mesh.material.dispose();
+                if (this.flash) {
+                    scene.remove(this.flash);
+                    this.flash.geometry.dispose();
+                    this.flash.material.dispose();
+                }
+            }
+        }
+        
+        // ==================== MediaPipe ====================
+        const video = document.getElementById('video');
+        const overlay = document.getElementById('overlay');
+        const ctx = overlay.getContext('2d');
+        let hands = null, handResults = null;
+        
+        async function initMediaPipe() {
+            const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/vision_bundle.mjs');
+            const { HandLandmarker, FilesetResolver } = vision;
+            const filesetResolver = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm');
+            hands = await HandLandmarker.createFromOptions(filesetResolver, {
+                baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' },
+                runningMode: 'VIDEO', numHands: 1
+            });
+            document.getElementById('loading').style.display = 'none';
+        }
+        
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+                video.srcObject = stream; await video.play();
+                overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+            } catch (e) { console.error('Camera error:', e); document.getElementById('loading').textContent = '请允许摄像头访问'; }
+        }
+        
+        const HAND_CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+        
+        function drawHandSkeleton(lm) {
+            ctx.clearRect(0,0,overlay.width,overlay.height);
+            if (!lm || !lm.length) return;
+            ctx.strokeStyle = 'rgba(255,200,100,0.8)'; ctx.lineWidth = 2;
+            for (const [i,j] of HAND_CONNECTIONS) {
+                ctx.beginPath(); ctx.moveTo(lm[i].x*overlay.width, lm[i].y*overlay.height);
+                ctx.lineTo(lm[j].x*overlay.width, lm[j].y*overlay.height); ctx.stroke();
+            }
+            for (let i=0; i<lm.length; i++) {
+                ctx.beginPath(); ctx.arc(lm[i].x*overlay.width, lm[i].y*overlay.height, 4, 0, Math.PI*2);
+                ctx.fillStyle = i===8 ? '#ff4444' : '#ffcc00'; ctx.fill();
+            }
+        }
+        
+        function isFist(lm) {
+            if (!lm) return false;
+            const palm = lm[9], wrist = lm[0];
+            const palmSize = Math.sqrt(Math.pow(palm.x-wrist.x,2)+Math.pow(palm.y-wrist.y,2));
+            const fingers = [{tip:8,pip:6},{tip:12,pip:10},{tip:16,pip:14},{tip:20,pip:18}];
+            let bent = 0;
+            for (const f of fingers) { if (lm[f.tip].y > lm[f.pip].y - 0.02) bent++; }
+            const thumbDist = Math.sqrt(Math.pow(lm[4].x-palm.x,2)+Math.pow(lm[4].y-palm.y,2));
+            return bent >= 3 && thumbDist < palmSize * 1.2;
+        }
+        
+        function isOpenPalm(lm) {
+            if (!lm) return false;
+            const palm = lm[9], wrist = lm[0];
+            const palmSize = Math.sqrt(Math.pow(palm.x-wrist.x,2)+Math.pow(palm.y-wrist.y,2));
+            const fingers = [{tip:8,mcp:5},{tip:12,mcp:9},{tip:16,mcp:13},{tip:20,mcp:17}];
+            let straight = 0;
+            for (const f of fingers) { if (lm[f.tip].y < lm[f.mcp].y + 0.02) straight++; }
+            const thumbDist = Math.sqrt(Math.pow(lm[4].x-palm.x,2)+Math.pow(lm[4].y-palm.y,2));
+            return straight >= 3 && thumbDist > palmSize * 0.8;
+        }
+        
+        function screenTo3D(x, y) { return { x: ((1-x)*2-1)*40, y: ((1-y)*2-1)*25 }; }
+        
+        let smoothedPos = null;
+        function smoothPosition(p) {
+            if (!smoothedPos) { smoothedPos = {...p}; return smoothedPos; }
+            smoothedPos.x += (p.x - smoothedPos.x)*0.3;
+            smoothedPos.y += (p.y - smoothedPos.y)*0.3;
+            return {...smoothedPos};
+        }
+        
+        // ==================== 状态机 ====================
+        function updateStateMachine(landmarks) {
+            const stateDisplay = document.querySelector('#state-display .state');
+            const debugDisplay = document.getElementById('debug');
+            
+            if (!landmarks) {
+                if (currentState !== States.IDLE) { currentState = States.IDLE; fistFrameCount=0; openFrameCount=0; smoothedPos=null; }
+                stateDisplay.textContent = StateNames.IDLE;
+                debugDisplay.textContent = '未检测到手';
+                return;
+            }
+            
+            const pos3D = screenTo3D(landmarks[8].x, landmarks[8].y);
+            const smoothed = smoothPosition(pos3D);
+            const fistDetected = isFist(landmarks);
+            const palmDetected = isOpenPalm(landmarks);
+            
+            debugDisplay.innerHTML = `握拳: ${fistDetected?'✅':'❌'} (${fistFrameCount}/5)<br>张开: ${palmDetected?'✅':'❌'} (${openFrameCount}/3)`;
+            
+            switch (currentState) {
+                case States.IDLE:
+                    if (landmarks) { currentState = States.DRAWING; fistFrameCount = 0; }
+                    break;
+                case States.DRAWING:
+                    if (fistDetected) {
+                        fistFrameCount++;
+                        if (fistFrameCount >= 5) { currentState = States.CHARGING; chargingPosition = {...smoothed}; openFrameCount = 0; }
+                    } else {
+                        fistFrameCount = Math.max(0, fistFrameCount-1);
+                        addTrailPoint(smoothed.x, smoothed.y);
+                        lastIndexFingerPos = {...smoothed};
+                    }
+                    break;
+                case States.CHARGING:
+                    chargingPosition = {...smoothed};
+                    if (!chargingRing) createChargingEffect(smoothed.x, smoothed.y);
+                    updateChargingEffect(smoothed.x, smoothed.y, performance.now()*0.001);
+                    if (palmDetected) {
+                        openFrameCount++;
+                        if (openFrameCount >= 3) {
+                            currentState = States.EXPLODING;
+                            const ep = chargingPosition || lastIndexFingerPos || smoothed;
+                            fireworks.push(new Firework(ep.x, ep.y));
+                            if (Math.random() < 0.3) {
+                                setTimeout(() => {
+                                    fireworks.push(new Firework(ep.x+(Math.random()-0.5)*15, ep.y+(Math.random()-0.5)*10));
+                                }, 200);
+                            }
+                            clearTrail(); removeChargingEffect();
+                            setTimeout(() => { currentState = States.DRAWING; fistFrameCount=0; openFrameCount=0; }, 500);
+                        }
+                    } else if (fistDetected) {
+                        openFrameCount = 0;
+                    } else {
+                        openFrameCount = Math.max(0, openFrameCount-1);
+                        fistFrameCount--;
+                        if (fistFrameCount < 0) { currentState = States.DRAWING; fistFrameCount=0; openFrameCount=0; removeChargingEffect(); }
+                    }
+                    break;
+                case States.EXPLODING: break;
+            }
+            stateDisplay.textContent = StateNames[currentState];
+        }
+        
+        // ==================== 轨迹 ====================
+        function addTrailPoint(x, y) {
+            const now = Date.now();
+            trailPoints.push({ x, y, z: 0, alpha: 1.0, time: now, size: 18+Math.random()*6 });
+            if (trailPoints.length > maxTrailPoints) trailPoints.shift();
+            let speed = 0;
+            if (prevFingerPos) { speed = Math.sqrt(Math.pow(x-prevFingerPos.x,2)+Math.pow(y-prevFingerPos.y,2)); }
+            prevFingerPos = { x, y };
+            const sparkleCount = Math.floor(2 + Math.min(speed*2, 4));
+            for (let s = 0; s < sparkleCount; s++) {
+                if (sparkles.length >= maxSparkles) break;
+                const angle = Math.random()*Math.PI*2, spd = 0.3+Math.random()*1.2;
+                const life = 1000+Math.random()*1000;
+                const hue = 0.06+Math.random()*0.1;
+                const c = new THREE.Color().setHSL(hue, 1.0, 0.55+Math.random()*0.2);
+                sparkles.push({ x:x+(Math.random()-0.5)*2, y:y+(Math.random()-0.5)*2, z:(Math.random()-0.5),
+                    vx:Math.cos(angle)*spd, vy:Math.sin(angle)*spd+0.5, vz:(Math.random()-0.5)*0.3,
+                    time:now, life, size:5+Math.random()*8, r:c.r, g:c.g, b:c.b });
+            }
+        }
+        function clearTrail() { trailPoints.length = 0; }
+        
+        function updateTrail(delta) {
+            const now = Date.now();
+            const fadeTime = currentState === States.CHARGING ? 5000 : trailFadeTime;
+            for (let i = trailPoints.length-1; i >= 0; i--) {
+                const age = now - trailPoints[i].time;
+                trailPoints[i].alpha = Math.max(0, 1-age/fadeTime);
+                trailPoints[i].size = 24 * trailPoints[i].alpha;
+                if (trailPoints[i].alpha <= 0) trailPoints.splice(i, 1);
+            }
+            for (let i = 0; i < maxTrailPoints; i++) {
+                if (i < trailPoints.length) {
+                    trailPositions[i*3]=trailPoints[i].x; trailPositions[i*3+1]=trailPoints[i].y; trailPositions[i*3+2]=trailPoints[i].z;
+                    trailAlphas[i]=trailPoints[i].alpha; trailSizes[i]=trailPoints[i].size;
+                } else { trailPositions[i*3]=0; trailPositions[i*3+1]=0; trailPositions[i*3+2]=-100; trailAlphas[i]=0; trailSizes[i]=0; }
+            }
+            trailGeometry.attributes.position.needsUpdate = true;
+            trailGeometry.attributes.alpha.needsUpdate = true;
+            trailGeometry.attributes.size.needsUpdate = true;
+            
+            for (let i = sparkles.length-1; i >= 0; i--) {
+                const sp = sparkles[i], age = now - sp.time;
+                if (age >= sp.life) { sparkles.splice(i, 1); continue; }
+                sp.x += sp.vx*delta; sp.y += sp.vy*delta; sp.z += sp.vz*delta;
+                sp.vy -= delta*0.8; sp.vx *= 0.98; sp.vy *= 0.98; sp.vz *= 0.98;
+            }
+            for (let i = 0; i < maxSparkles; i++) {
+                if (i < sparkles.length) {
+                    const sp = sparkles[i], age = now-sp.time, lr = 1-age/sp.life;
+                    sparklePositions[i*3]=sp.x; sparklePositions[i*3+1]=sp.y; sparklePositions[i*3+2]=sp.z;
+                    const fi = Math.min(1,age/(sp.life*0.2)), fo = lr<0.4?lr/0.4:1.0;
+                    sparkleAlphas[i] = fi*fo*(0.7+Math.sin(age*0.01+i)*0.3);
+                    sparkleSizes[i] = sp.size*lr;
+                    sparkleColors[i*3]=sp.r; sparkleColors[i*3+1]=sp.g; sparkleColors[i*3+2]=sp.b;
+                } else { sparklePositions[i*3]=0; sparklePositions[i*3+1]=0; sparklePositions[i*3+2]=-100; sparkleAlphas[i]=0; sparkleSizes[i]=0; }
+            }
+            sparkleGeometry.attributes.position.needsUpdate = true;
+            sparkleGeometry.attributes.alpha.needsUpdate = true;
+            sparkleGeometry.attributes.size.needsUpdate = true;
+            sparkleGeometry.attributes.color.needsUpdate = true;
+        }
+        
+        // ==================== 主循环 ====================
+        let lastTime = performance.now(), frameCount = 0, fpsTime = 0;
+        
+        async function animate() {
+            requestAnimationFrame(animate);
+            const now = performance.now();
+            const delta = (now - lastTime) / 1000;
+            lastTime = now;
+            
+            frameCount++; fpsTime += delta;
+            if (fpsTime >= 1) { document.getElementById('fps').textContent = `FPS: ${frameCount}`; frameCount=0; fpsTime=0; }
+            
+            if (hands && video.readyState >= 2) {
+                const results = hands.detectForVideo(video, now);
+                if (results.landmarks && results.landmarks.length > 0) { handResults = results.landmarks[0]; drawHandSkeleton(handResults); }
+                else { handResults = null; ctx.clearRect(0,0,overlay.width,overlay.height); }
+            }
+            
+            updateStateMachine(handResults);
+            bgMaterial.uniforms.time.value = now * 0.001;
+            updateTrail(delta);
+            
+            for (let i = fireworks.length-1; i >= 0; i--) { if (!fireworks[i].update(delta)) { fireworks[i].dispose(); fireworks.splice(i,1); } }
+            for (let i = blessingEffects.length-1; i >= 0; i--) { if (!blessingEffects[i].update(delta)) { blessingEffects[i].dispose(); blessingEffects.splice(i,1); } }
+            
+            renderer.render(scene, camera);
+        }
+        
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // 用户交互后恢复 AudioContext（浏览器策略要求）
+        const resumeAudio = () => { FireworkAudio.resume(); };
+        document.addEventListener('click', resumeAudio, { once: false });
+        document.addEventListener('touchstart', resumeAudio, { once: false });
+        document.addEventListener('keydown', resumeAudio, { once: false });
+        
+        async function init() {
+            await FireworkAudio.init();
+            await initCamera();
+            await initMediaPipe();
+            animate();
+        }
+        init();
+    </script>
+</body>
+</html>
