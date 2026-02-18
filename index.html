@@ -61,16 +61,12 @@
         }
         @keyframes blessingGlow {
             0%, 100% {
-                text-shadow: 0 0 10px rgba(255,215,0,0.9), 0 0 20px rgba(255,180,0,0.7),
-                    0 0 40px rgba(255,140,0,0.5), 0 0 60px rgba(255,100,0,0.4),
-                    0 0 80px rgba(255,50,0,0.3), 2px 2px 4px rgba(0,0,0,0.4);
-                filter: contrast(1.1) drop-shadow(0 0 2px rgba(255,200,0,0.8));
+                filter: contrast(1.1) brightness(1.0) drop-shadow(0 0 6px rgba(255,255,255,0.3));
+                transform: scale(1);
             }
             50% {
-                text-shadow: 0 0 15px rgba(255,230,100,1), 0 0 30px rgba(255,200,50,0.9),
-                    0 0 60px rgba(255,160,50,0.7), 0 0 90px rgba(255,120,50,0.5),
-                    0 0 120px rgba(255,80,0,0.3), 2px 2px 4px rgba(0,0,0,0.4);
-                filter: contrast(1.15) drop-shadow(0 0 4px rgba(255,220,50,1));
+                filter: contrast(1.2) brightness(1.3) drop-shadow(0 0 18px rgba(255,255,255,0.6));
+                transform: scale(1.02);
             }
         }
         @keyframes blessingFade {
@@ -580,7 +576,7 @@
         }
         
         // ==================== 祝福语系统 ====================
-        const blessings = ['马力全开','马上暴富','新年快乐','平安喜乐','万事顺遂','阖家安康','心想事成','岁岁常欢','福气满满','岁岁平安','财源滚滚','拒绝emo','一马当先','马上发财','策马扬鞭','马上走运','马上有钱','喜迎2026','马年大吉'];
+        const blessings = ['马上暴富','新年快乐','平安喜乐','万事顺遂','阖家安康','心想事成','岁岁常欢','福气满满','财源滚滚','拒绝emo','一马当先','马上发财','马上行运','马上有钱','喜迎2026','马年大吉','Happy New Year ✨','Feliz Año Nuevo ✨','Feliĉan Novan Jaron ✨','Buon Anno ✨'];
         // 洗牌轮播：确保每个祝福语轮流出现
         let blessingQueue = [];
         function getNextBlessing() {
@@ -595,6 +591,7 @@
         }
         const blessingEffects = [];
         const blessingTextEl = document.getElementById('blessing-text');
+        let activeBlessingOwner = null;
         const BlessingPhase = { PARTICLE_BURST:'particle-burst', TEXT_SHOW:'text-show', TEXT_HOLD:'text-hold', TEXT_FADE:'text-fade', PARTICLE_SCATTER:'particle-scatter' };
         
         class BlessingEffect {
@@ -603,7 +600,8 @@
                 this.phase = BlessingPhase.PARTICLE_BURST;
                 this.time = 0; this.fireworkX = fx; this.fireworkY = fy;
                 this.burstDuration = 0.4; this.textShowDuration = 0.6;
-                this.textHoldDuration = 1.5; this.textFadeDuration = 0.8; this.scatterDuration = 1.0;
+                this.textHoldDuration = 2.0; this.textFadeDuration = 0.8; this.scatterDuration = 1.0;
+                this.ownsText = false;
                 this.createParticles();
             }
             createParticles() {
@@ -644,13 +642,48 @@
             }
             easeOutCubic(t) { return 1-Math.pow(1-t,3); }
             easeInOutQuad(t) { return t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2; }
-            showText() { blessingTextEl.textContent=this.blessing; blessingTextEl.setAttribute('data-text',this.blessing); blessingTextEl.className='show'; }
-            holdText() { blessingTextEl.className='hold'; }
-            fadeText() { blessingTextEl.className='fade'; }
-            hideText() { blessingTextEl.className=''; blessingTextEl.textContent=''; blessingTextEl.removeAttribute('data-text'); }
+            showText() {
+                // If another blessing owns the text, force it to release
+                if (activeBlessingOwner && activeBlessingOwner !== this) {
+                    activeBlessingOwner.ownsText = false;
+                }
+                activeBlessingOwner = this;
+                this.ownsText = true;
+                blessingTextEl.textContent=this.blessing;
+                blessingTextEl.setAttribute('data-text',this.blessing);
+                // Random color
+                const hue = [0,15,30,45,55,120,170,200,220,260,280,310,330,350][Math.floor(Math.random()*14)];
+                blessingTextEl.style.background = `linear-gradient(180deg, hsl(${hue},100%,92%) 0%, hsl(${hue},100%,78%) 15%, hsl(${hue},100%,62%) 50%, hsl(${hue},95%,48%) 85%, hsl(${hue},85%,32%) 100%)`;
+                blessingTextEl.style.webkitBackgroundClip = 'text';
+                blessingTextEl.style.backgroundClip = 'text';
+                blessingTextEl.style.textShadow = `0 0 10px hsla(${hue},100%,70%,0.9), 0 0 20px hsla(${hue},100%,60%,0.7), 0 0 40px hsla(${hue},100%,50%,0.5), 0 0 60px hsla(${hue},100%,40%,0.4), 0 0 80px hsla(${hue},100%,30%,0.3), 0 0 100px hsla(${hue},100%,20%,0.2), 2px 2px 4px rgba(0,0,0,0.4)`;
+                blessingTextEl.style.filter = `contrast(1.1) drop-shadow(0 0 3px hsla(${hue},100%,60%,0.8))`;
+                blessingTextEl.style.webkitTextStroke = `0.5px hsla(${hue},60%,25%,0.3)`;
+                // Adaptive font size
+                const len = this.blessing.length;
+                if (len <= 5) blessingTextEl.style.fontSize = 'clamp(60px, 12vw, 140px)';
+                else if (len <= 10) blessingTextEl.style.fontSize = 'clamp(40px, 7vw, 90px)';
+                else if (len <= 16) blessingTextEl.style.fontSize = 'clamp(30px, 5vw, 68px)';
+                else blessingTextEl.style.fontSize = 'clamp(22px, 3.8vw, 52px)';
+                blessingTextEl.className='show';
+            }
+            holdText() { if (this.ownsText) blessingTextEl.className='hold'; }
+            fadeText() { if (this.ownsText) blessingTextEl.className='fade'; }
+            hideText() {
+                if (activeBlessingOwner === this) {
+                    activeBlessingOwner = null;
+                    blessingTextEl.className=''; blessingTextEl.textContent=''; blessingTextEl.removeAttribute('data-text'); blessingTextEl.removeAttribute('style');
+                }
+                this.ownsText = false;
+            }
             update(delta) {
                 this.time += delta;
                 const pos = this.geometry.attributes.position.array;
+                // If text ownership was stolen, skip to scatter
+                if (!this.ownsText && (this.phase === BlessingPhase.TEXT_SHOW || this.phase === BlessingPhase.TEXT_HOLD || this.phase === BlessingPhase.TEXT_FADE)) {
+                    this.phase = BlessingPhase.PARTICLE_SCATTER; this.time = 0;
+                    for(let i=0;i<this.particleCount*3;i++) this.startPositions[i]=pos[i];
+                }
                 switch(this.phase) {
                     case BlessingPhase.PARTICLE_BURST: {
                         const p = Math.min(1, this.time/this.burstDuration), e = this.easeOutCubic(p);
@@ -736,19 +769,19 @@
                 // === 各层配置 ===
                 let l1Count, speedMult, l1GravMult;
                 switch (this.type) {
-                    case FireworkTypes.CIRCLE:        l1Count=80;  speedMult=1.0; l1GravMult=0.8; break;
-                    case FireworkTypes.DOUBLE_RING:   l1Count=90;  speedMult=1.0; l1GravMult=0.6; break;
-                    case FireworkTypes.WILLOW:        l1Count=100; speedMult=0.8; l1GravMult=2.0; break;
-                    case FireworkTypes.PEONY:         l1Count=120; speedMult=1.2; l1GravMult=0.5; break;
-                    case FireworkTypes.CHRYSANTHEMUM: l1Count=140; speedMult=1.5; l1GravMult=0.3; break;
-                    case FireworkTypes.HEART:         l1Count=90;  speedMult=0.8; l1GravMult=0.4; break;
-                    case FireworkTypes.STAR:          l1Count=80;  speedMult=1.0; l1GravMult=0.5; break;
-                    case FireworkTypes.SPIRAL:        l1Count=100; speedMult=1.0; l1GravMult=0.4; break;
-                    default:                          l1Count=80;  speedMult=1.0; l1GravMult=0.8;
+                    case FireworkTypes.CIRCLE:        l1Count=120; speedMult=0.65; l1GravMult=0.8; break;
+                    case FireworkTypes.DOUBLE_RING:   l1Count=140; speedMult=0.6;  l1GravMult=0.6; break;
+                    case FireworkTypes.WILLOW:        l1Count=150; speedMult=0.55; l1GravMult=2.0; break;
+                    case FireworkTypes.PEONY:         l1Count=180; speedMult=0.7;  l1GravMult=0.5; break;
+                    case FireworkTypes.CHRYSANTHEMUM: l1Count=200; speedMult=0.8;  l1GravMult=0.3; break;
+                    case FireworkTypes.HEART:         l1Count=140; speedMult=0.5;  l1GravMult=0.4; break;
+                    case FireworkTypes.STAR:          l1Count=130; speedMult=0.6;  l1GravMult=0.5; break;
+                    case FireworkTypes.SPIRAL:        l1Count=160; speedMult=0.6;  l1GravMult=0.4; break;
+                    default:                          l1Count=120; speedMult=0.65; l1GravMult=0.8;
                 }
                 
-                const l2Count = 50 + Math.floor(Math.random() * 30); // 50-80 散射粒子
-                const l3Count = 40 + Math.floor(Math.random() * 20); // 40-60 余烬粒子
+                const l2Count = 80 + Math.floor(Math.random() * 40); // 80-120 散射粒子
+                const l3Count = 60 + Math.floor(Math.random() * 30); // 60-90 余烬粒子
                 
                 this.l1Count = l1Count;
                 this.l2Count = l2Count;
@@ -759,6 +792,8 @@
                 
                 this.velocities = [];
                 this.baseSizes = [];
+                this.birthDelays = [];
+                this.speedJitters = [];
                 
                 const geometry = new THREE.BufferGeometry();
                 const positions = new Float32Array(this.totalCount * 3);
@@ -776,64 +811,69 @@
                     const color = new THREE.Color();
                     let size;
                     
+                    // 径向密度分布：中心更密，外围更疏
+                    // 使用平方根分布让更多粒子集中在核心区域
+                    const radialDensity = Math.pow(Math.random(), 0.6); // 0.6次幂让60%粒子在内50%半径
+                    
                     switch (this.type) {
                         case FireworkTypes.CIRCLE: {
                             const theta = Math.random() * Math.PI * 2;
                             const phi = Math.acos(2 * Math.random() - 1);
-                            const spd = (0.5 + Math.random() * 0.5) * speedMult;
+                            // 收紧核心：基础速度降低，径向密度控制扩散
+                            const spd = (0.25 + radialDensity * 0.5) * speedMult;
                             vx = Math.sin(phi)*Math.cos(theta)*spd;
-                            vy = Math.sin(phi)*Math.sin(theta)*spd + 0.2;
-                            vz = Math.cos(phi)*spd*0.3;
-                            color.setHSL(hue + Math.random()*0.1 - 0.05, 1.0, 0.65);
-                            size = 10 + Math.random()*6;
+                            vy = Math.sin(phi)*Math.sin(theta)*spd + 0.12;
+                            vz = Math.cos(phi)*spd*0.25;
+                            color.setHSL(hue + Math.random()*0.1 - 0.05, 1.0, 0.65 + (1-radialDensity)*0.15);
+                            size = 8 + radialDensity*4 + Math.random()*4; // 核心粒子更大
                             break;
                         }
                         case FireworkTypes.DOUBLE_RING: {
                             const isOuter = i >= l1Count/2;
                             const theta = (i%(l1Count/2))/(l1Count/2)*Math.PI*2;
-                            const radius = isOuter ? 1.0 : 0.5;
+                            const radius = isOuter ? (0.6 + radialDensity*0.4) : (0.25 + radialDensity*0.25);
                             const spd = radius * speedMult;
-                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd + 0.15; vz = (Math.random()-0.5)*0.2;
-                            color.setHSL(isOuter ? hue : secondaryHue, 1.0, 0.6);
-                            size = isOuter ? 11 : 9;
+                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd + 0.1; vz = (Math.random()-0.5)*0.15;
+                            color.setHSL(isOuter ? hue : secondaryHue, 1.0, 0.6 + (1-radialDensity)*0.2);
+                            size = (isOuter ? 9 : 7) + radialDensity*3;
                             break;
                         }
                         case FireworkTypes.WILLOW: {
                             const theta = Math.random()*Math.PI*2;
-                            const spread = Math.random()*0.5;
-                            const spd = (0.6+Math.random()*0.4)*speedMult;
-                            vx = Math.cos(theta)*spread*spd; vy = spd*0.8+Math.random()*0.3; vz = Math.sin(theta)*spread*spd*0.3;
+                            const spread = radialDensity*0.35; // 收紧扩散
+                            const spd = (0.35+radialDensity*0.35)*speedMult;
+                            vx = Math.cos(theta)*spread*spd; vy = spd*0.6+Math.random()*0.2; vz = Math.sin(theta)*spread*spd*0.2;
                             color.setHSL(0.1+Math.random()*0.05, 1.0, 0.55+Math.random()*0.2);
-                            size = 8 + Math.random()*5;
+                            size = 6 + radialDensity*4 + Math.random()*3;
                             break;
                         }
                         case FireworkTypes.PEONY: {
                             const theta = Math.random()*Math.PI*2;
                             const phi = Math.acos(2*Math.random()-1);
-                            const spd = (0.4+Math.random()*0.6)*speedMult;
-                            vx = Math.sin(phi)*Math.cos(theta)*spd; vy = Math.sin(phi)*Math.sin(theta)*spd+0.1; vz = Math.cos(phi)*spd*0.4;
+                            const spd = (0.2+radialDensity*0.5)*speedMult;
+                            vx = Math.sin(phi)*Math.cos(theta)*spd; vy = Math.sin(phi)*Math.sin(theta)*spd+0.08; vz = Math.cos(phi)*spd*0.3;
                             color.setHSL(0.9+Math.random()*0.15, 0.9, 0.65+Math.random()*0.15);
-                            size = 11 + Math.random()*7;
+                            size = 9 + radialDensity*5 + Math.random()*4;
                             break;
                         }
                         case FireworkTypes.CHRYSANTHEMUM: {
-                            const rayIdx = Math.floor(i/5), rayCount = l1Count/5;
+                            const rayIdx = Math.floor(i/7), rayCount = l1Count/7;
                             const theta = (rayIdx/rayCount)*Math.PI*2;
-                            const dist = (i%5)/5;
-                            const spd = (0.3+dist*0.9)*speedMult;
-                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd+0.1; vz = (Math.random()-0.5)*0.15;
-                            color.setHSL(hue, 1.0, 0.45+dist*0.4);
-                            size = 6 + dist*7;
+                            const dist = (i%7)/7 * radialDensity; // 收紧射线长度
+                            const spd = (0.15+dist*0.65)*speedMult;
+                            vx = Math.cos(theta)*spd; vy = Math.sin(theta)*spd+0.08; vz = (Math.random()-0.5)*0.1;
+                            color.setHSL(hue, 1.0, 0.5+dist*0.35);
+                            size = 5 + dist*5 + Math.random()*3;
                             break;
                         }
                         case FireworkTypes.HEART: {
                             const t = (i/l1Count)*Math.PI*2;
                             const hx = 16*Math.pow(Math.sin(t),3);
                             const hy = 13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
-                            const spd = 0.04*speedMult;
-                            vx = hx*spd+(Math.random()-0.5)*0.1; vy = hy*spd+(Math.random()-0.5)*0.1; vz = (Math.random()-0.5)*0.1;
+                            const spd = 0.025*speedMult * (0.6 + radialDensity*0.4); // 收紧心形
+                            vx = hx*spd+(Math.random()-0.5)*0.06; vy = hy*spd+(Math.random()-0.5)*0.06; vz = (Math.random()-0.5)*0.06;
                             color.setHSL(0.95+Math.random()*0.05, 1.0, 0.55+Math.random()*0.2);
-                            size = 10 + Math.random()*5;
+                            size = 8 + radialDensity*4 + Math.random()*3;
                             break;
                         }
                         case FireworkTypes.STAR: {
@@ -841,23 +881,44 @@
                             const isOut = Math.floor(i/pts)%2===0;
                             const bAngle = (ptIdx/pts)*Math.PI*2 - Math.PI/2;
                             const angle = isOut ? bAngle : bAngle+Math.PI/pts;
-                            const radius = isOut ? 1.0 : 0.4;
+                            const radius = isOut ? (0.5 + radialDensity*0.4) : (0.2 + radialDensity*0.2);
                             const spd = radius*speedMult;
-                            const rOff = (Math.random()-0.5)*0.2;
-                            vx = Math.cos(angle+rOff)*spd; vy = Math.sin(angle+rOff)*spd+0.1; vz = (Math.random()-0.5)*0.2;
+                            const rOff = (Math.random()-0.5)*0.12;
+                            vx = Math.cos(angle+rOff)*spd; vy = Math.sin(angle+rOff)*spd+0.08; vz = (Math.random()-0.5)*0.12;
                             color.setHSL(0.12+Math.random()*0.05, 1.0, 0.6);
-                            size = 10 + Math.random()*6;
+                            size = 8 + radialDensity*4 + Math.random()*4;
                             break;
                         }
                         case FireworkTypes.SPIRAL: {
                             const sa = (i/l1Count)*Math.PI*6;
-                            const sr = (i/l1Count)*speedMult;
-                            vx = Math.cos(sa)*sr; vy = Math.sin(sa)*sr+0.1; vz = (i/l1Count-0.5)*0.5;
+                            const sr = (i/l1Count)*speedMult*0.7 * (0.5 + radialDensity*0.5);
+                            vx = Math.cos(sa)*sr; vy = Math.sin(sa)*sr+0.08; vz = (i/l1Count-0.5)*0.3;
                             color.setHSL(i/l1Count, 1.0, 0.6);
-                            size = 9 + Math.random()*5;
+                            size = 7 + radialDensity*4 + Math.random()*3;
                             break;
                         }
                     }
+                    
+                    // 每个粒子的出生延迟（错开绽放，形成 0.2-0.4 秒的成形过程）
+                    const birthDelay = Math.pow(Math.random(), 1.5) * 0.32;
+                    this.birthDelays.push(birthDelay);
+                    
+                    // 速度个体差异（0.78-1.22，打破完美均匀）
+                    const speedJitter = 0.78 + Math.random() * 0.44;
+                    this.speedJitters.push(speedJitter);
+                    
+                    // ~12% "失败"粒子：偏离理想轨迹，破坏完美几何
+                    if (Math.random() < 0.12) {
+                        const failAngle = (Math.random() - 0.5) * 1.4;
+                        const failSpeed = 0.5 + Math.random() * 1.0;
+                        vx = vx * failSpeed + Math.cos(failAngle) * 0.25;
+                        vy = vy * failSpeed + Math.sin(failAngle) * 0.25;
+                        vz += (Math.random() - 0.5) * 0.35;
+                    }
+                    
+                    vx *= speedJitter;
+                    vy *= speedJitter;
+                    vz *= speedJitter;
                     
                     this.velocities.push({x: vx, y: vy, z: vz});
                     // 核心层颜色偏白偏亮（混入白色模拟高温）
@@ -870,7 +931,7 @@
                     alphas[i] = 1.0;
                 }
                 
-                // ======== 第二层：随机扩散粒子 - 延迟50-120ms ========
+                // ======== 第二层：随机扩散粒子 - 延迟50-120ms，收紧核心 ========
                 for (let i = l1Count; i < l1Count + l2Count; i++) {
                     positions[i*3] = x;
                     positions[i*3+1] = y;
@@ -878,42 +939,45 @@
                     
                     const theta = Math.random() * Math.PI * 2;
                     const phi = Math.acos(2 * Math.random() - 1);
-                    const spd = (0.25 + Math.random() * 0.65) * speedMult;
+                    // 径向密度：更多粒子在核心区域
+                    const radial = Math.pow(Math.random(), 0.5);
+                    const spd = (0.12 + radial * 0.4) * speedMult;
                     this.velocities.push({
                         x: Math.sin(phi)*Math.cos(theta)*spd,
-                        y: Math.sin(phi)*Math.sin(theta)*spd + 0.12,
-                        z: Math.cos(phi)*spd*0.35
+                        y: Math.sin(phi)*Math.sin(theta)*spd + 0.08,
+                        z: Math.cos(phi)*spd*0.25
                     });
                     
                     const color = new THREE.Color();
-                    color.setHSL(hue + (Math.random()-0.5)*0.15, 0.95, 0.5+Math.random()*0.2);
+                    color.setHSL(hue + (Math.random()-0.5)*0.15, 0.95, 0.5+Math.random()*0.25);
                     colors[i*3]=color.r; colors[i*3+1]=color.g; colors[i*3+2]=color.b;
-                    const s = 6 + Math.random()*5;
+                    const s = 5 + radial*4 + Math.random()*3;
                     sizes[i] = s;
                     this.baseSizes.push(s);
                     alphas[i] = 0; // 延迟启动
                 }
                 
-                // ======== 第三层：余烬粒子 - 带重力缓慢下坠 ========
+                // ======== 第三层：余烬粒子 - 收紧起始位置，带重力缓慢下坠 ========
                 for (let i = l1Count + l2Count; i < this.totalCount; i++) {
-                    // 从爆心附近出发
-                    positions[i*3] = x + (Math.random()-0.5)*4;
-                    positions[i*3+1] = y + (Math.random()-0.5)*4;
-                    positions[i*3+2] = (Math.random()-0.5)*2;
+                    // 从爆心更近的位置出发（收紧）
+                    positions[i*3] = x + (Math.random()-0.5)*2;
+                    positions[i*3+1] = y + (Math.random()-0.5)*2;
+                    positions[i*3+2] = (Math.random()-0.5)*1;
                     
                     const theta = Math.random() * Math.PI * 2;
-                    const spd = 0.06 + Math.random()*0.18;
+                    const radial = Math.pow(Math.random(), 0.4);
+                    const spd = 0.03 + radial*0.12;
                     this.velocities.push({
                         x: Math.cos(theta)*spd,
-                        y: Math.sin(theta)*spd*0.5 + 0.1,
-                        z: (Math.random()-0.5)*0.08
+                        y: Math.sin(theta)*spd*0.4 + 0.06,
+                        z: (Math.random()-0.5)*0.05
                     });
                     
                     // 暖橙/琥珀色
                     const color = new THREE.Color();
                     color.setHSL(0.06+Math.random()*0.07, 1.0, 0.45+Math.random()*0.25);
                     colors[i*3]=color.r; colors[i*3+1]=color.g; colors[i*3+2]=color.b;
-                    const s = 3 + Math.random()*4;
+                    const s = 3 + radial*3 + Math.random()*2;
                     sizes[i] = s;
                     this.baseSizes.push(s);
                     alphas[i] = 0; // 延迟启动
@@ -953,9 +1017,9 @@
                 this.mesh = new THREE.Points(geometry, material);
                 scene.add(this.mesh);
                 
-                // 层级时间控制
-                this.l2Delay = 0.05 + Math.random() * 0.07;   // 50-120ms
-                this.l3Delay = 0.12 + Math.random() * 0.18;   // 120-300ms
+                // 层级时间控制 - 收紧时间错位，创造更密集的视觉叠加
+                this.l2Delay = 0.03 + Math.random() * 0.05;   // 30-80ms (更快跟进)
+                this.l3Delay = 0.08 + Math.random() * 0.12;   // 80-200ms
                 this.l2Started = false;
                 this.l3Started = false;
                 this.l2StartTime = 0;
@@ -982,10 +1046,18 @@
             }
             
             createFlash(x, y) {
+                // 更大更亮的核心闪光
                 const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-                this.flash = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), mat);
+                this.flash = new THREE.Mesh(new THREE.PlaneGeometry(25, 25), mat);
                 this.flash.position.set(x, y, 1);
                 scene.add(this.flash);
+                
+                // 额外的彩色光晕层
+                const glowColor = new THREE.Color().setHSL(this.hue, 1.0, 0.6);
+                const glowMat = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+                this.flashGlow = new THREE.Mesh(new THREE.PlaneGeometry(35, 35), glowMat);
+                this.flashGlow.position.set(x, y, 0.5);
+                scene.add(this.flashGlow);
             }
             
             update(delta) {
@@ -1003,22 +1075,54 @@
                     blessingEffects.push(new BlessingEffect(this.x, this.y));
                 }
                 
-                // ============ 第一层：形状核心 ============
+                // ============ 第一层：形状核心（分阶段演化）============
+                // Phase A 绽放(0~25%): 粒子错开出生，形状在0.2-0.4秒内被人眼识别
+                // Phase B 松动(25~55%): 形状开始失去精确性，轻微扰动
+                // Phase C 撕裂(55~100%): 形状解体，粒子自由飞散
                 const l1Age = this.elapsed;
                 if (l1Age < this.l1Life) {
-                    const l1p = l1Age / this.l1Life;
                     for (let i = 0; i < this.l1Count; i++) {
-                        // 重力（类型特化）
+                        const bd = this.birthDelays[i];
+                        const particleAge = l1Age - bd;
+                        
+                        // 粒子尚未"出生"
+                        if (particleAge < 0) { alphas[i] = 0; continue; }
+                        
+                        const particleLife = Math.min(1, particleAge / (this.l1Life - bd));
+                        
                         let gravity = -0.014 * this.l1GravMult;
                         let drag = 0.975;
+                        let perturbStrength = 0;
                         
-                        if (this.type === FireworkTypes.WILLOW) {
-                            gravity *= (1 + l1p * 1.8); // 后期加速下落
-                            drag = 0.988;
+                        if (particleLife < 0.25) {
+                            // Phase A 绽放：低重力、高阻力、无扰动 → 形状清晰可识别
+                            gravity *= 0.15;
+                            drag = 0.993;
+                            perturbStrength = 0;
+                        } else if (particleLife < 0.55) {
+                            // Phase B 松动：重力渐增、阻力降低、轻微扰动
+                            const bp = (particleLife - 0.25) / 0.3;
+                            gravity *= (0.15 + bp * 0.85);
+                            drag = 0.993 - bp * 0.018;
+                            perturbStrength = bp * bp * 0.08;
+                        } else {
+                            // Phase C 撕裂：全重力、低阻力、强扰动 → 形状解体
+                            const cp = (particleLife - 0.55) / 0.45;
+                            gravity *= (1.0 + cp * 0.7);
+                            drag = 0.975 - cp * 0.018;
+                            perturbStrength = 0.08 + cp * cp * 0.18;
                         }
-                        if (this.type === FireworkTypes.CHRYSANTHEMUM) drag = 0.968;
+                        
+                        // 类型特化效果
+                        if (this.type === FireworkTypes.WILLOW) {
+                            gravity *= (1 + particleLife * 1.8);
+                            drag = Math.max(drag, 0.985);
+                        }
+                        if (this.type === FireworkTypes.CHRYSANTHEMUM) {
+                            drag = Math.min(drag, 0.968 + (1 - particleLife) * 0.025);
+                        }
                         if (this.type === FireworkTypes.SPIRAL) {
-                            const rs = 0.025;
+                            const rs = 0.025 * (1 - particleLife * 0.7);
                             const ovx = this.velocities[i].x, ovy = this.velocities[i].y;
                             this.velocities[i].x = ovx*Math.cos(rs) - ovy*Math.sin(rs);
                             this.velocities[i].y = ovx*Math.sin(rs) + ovy*Math.cos(rs);
@@ -1029,23 +1133,36 @@
                         this.velocities[i].y *= drag;
                         this.velocities[i].z *= drag;
                         
-                        // 扰动随时间增强（形状被打散）
-                        const perturb = l1p * l1p * 0.07;
-                        positions[i*3]   += this.velocities[i].x + (Math.random()-0.5)*perturb;
-                        positions[i*3+1] += this.velocities[i].y + (Math.random()-0.5)*perturb;
-                        positions[i*3+2] += this.velocities[i].z;
+                        positions[i*3]   += this.velocities[i].x + (Math.random()-0.5)*perturbStrength;
+                        positions[i*3+1] += this.velocities[i].y + (Math.random()-0.5)*perturbStrength;
+                        positions[i*3+2] += this.velocities[i].z + (Math.random()-0.5)*perturbStrength*0.3;
                         
-                        // 亮度：前35%最亮，之后快速衰减
-                        if (l1p < 0.35) {
-                            alphas[i] = 1.0;
+                        // === 亮度演化（配合阶段） ===
+                        let alpha;
+                        if (particleLife < 0.06) {
+                            alpha = particleLife / 0.06; // 瞬间亮起（birthDelay 已错开）
+                        } else if (particleLife < 0.3) {
+                            alpha = 1.0; // 形状识别窗口：全亮
+                        } else if (particleLife < 0.55) {
+                            alpha = 1.0 - (particleLife - 0.3) * 0.6; // 松动期：轻微变暗
                         } else {
-                            alphas[i] = Math.pow(1 - (l1p - 0.35) / 0.65, 1.5);
+                            alpha = 0.85 * Math.pow(1 - (particleLife - 0.55) / 0.45, 1.6); // 撕裂期：快速衰减
                         }
-                        // 闪烁
-                        alphas[i] *= 0.8 + Math.sin(now * 0.012 + i * 1.7) * 0.2;
+                        // 闪烁：后期更剧烈，模拟火星将灭时的明灭
+                        const flickerAmp = particleLife < 0.35 ? 0.06 : (0.1 + particleLife * 0.18);
+                        alpha *= 1.0 - flickerAmp + Math.sin(now * 0.013 + i * 1.7) * flickerAmp;
+                        alphas[i] = Math.max(0, alpha);
                         
-                        // 尺寸衰减
-                        sizes[i] = this.baseSizes[i] * (1 - l1p * 0.35);
+                        // === 尺寸演化 ===
+                        let sizeMult;
+                        if (particleLife < 0.12) {
+                            sizeMult = 0.75 + (particleLife / 0.12) * 0.4; // 点燃膨胀
+                        } else if (particleLife < 0.35) {
+                            sizeMult = 1.15; // 最大且稳定
+                        } else {
+                            sizeMult = 1.15 * (1 - (particleLife - 0.35) / 0.65 * 0.5); // 逐渐收缩
+                        }
+                        sizes[i] = this.baseSizes[i] * sizeMult;
                     }
                 } else {
                     for (let i = 0; i < this.l1Count; i++) alphas[i] = 0;
@@ -1131,17 +1248,32 @@
                 this.mesh.geometry.attributes.alpha.needsUpdate = true;
                 this.mesh.geometry.attributes.size.needsUpdate = true;
                 
-                // 闪光效果
+                // 闪光效果 - 更持久的核心过曝
                 if (this.flash) {
                     const fp = this.elapsed;
-                    const flashLife = Math.max(0, 1 - fp * 5);
-                    this.flash.material.opacity = flashLife;
-                    this.flash.scale.setScalar(1 + fp * 6);
+                    // 核心白光：快速膨胀后衰减
+                    const flashLife = Math.max(0, 1 - fp * 4);
+                    this.flash.material.opacity = flashLife * flashLife; // 平方衰减更自然
+                    this.flash.scale.setScalar(1 + fp * 8);
+                    
+                    // 彩色光晕：稍慢衰减
+                    if (this.flashGlow) {
+                        const glowLife = Math.max(0, 1 - fp * 2.5);
+                        this.flashGlow.material.opacity = glowLife * 0.6;
+                        this.flashGlow.scale.setScalar(1 + fp * 12);
+                    }
+                    
                     if (flashLife <= 0) {
                         scene.remove(this.flash);
                         this.flash.geometry.dispose();
                         this.flash.material.dispose();
                         this.flash = null;
+                        if (this.flashGlow) {
+                            scene.remove(this.flashGlow);
+                            this.flashGlow.geometry.dispose();
+                            this.flashGlow.material.dispose();
+                            this.flashGlow = null;
+                        }
                     }
                 }
                 
@@ -1156,6 +1288,11 @@
                     scene.remove(this.flash);
                     this.flash.geometry.dispose();
                     this.flash.material.dispose();
+                }
+                if (this.flashGlow) {
+                    scene.remove(this.flashGlow);
+                    this.flashGlow.geometry.dispose();
+                    this.flashGlow.material.dispose();
                 }
             }
         }
